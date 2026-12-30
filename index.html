@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Pocket Pair</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#3f9be0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mochiy+Pop+One&family=Nunito:wght@600..900&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chara.css">
+</head>
+<body data-skin="pocket">
+<div id="app">
+  <section id="door" class="scr" aria-label="Choose a player">
+    <div class="world"></div>
+    <div class="doortop"><h1>Pocket Pair</h1><p id="doorsay" role="status">Opening your table</p></div>
+    <div id="people" class="crowd"></div>
+    <div id="doorfoot" class="foot"></div>
+  </section>
+  <section id="lobby" class="scr" aria-label="Lobby" hidden>
+    <div class="world"></div>
+    <div id="lobin" class="lobin"></div>
+  </section>
+  <section id="game" class="scr" aria-label="Poker table" hidden>
+    <div class="world"></div>
+    <div class="tbl" id="tbl">
+      <button class="pill" data-do="sheet:game" id="gamepill"></button>
+      <button class="rnd" data-do="sheet:menu" aria-label="Menu" id="b-tune"></button>
+      <div class="far" id="far"></div>
+      <div class="mid" id="mid">
+        <div class="pot" id="pot"><span class="pp"></span><span class="num" id="potn"></span></div>
+        <div class="boards" id="boards"></div>
+        <div class="line" id="line" role="status"></div>
+      </div>
+      <div class="near" id="near"></div>
+    </div>
+    <div class="turnme">Turn the phone upright to play face to face.</div>
+  </section>
+</div>
+<div id="fly" aria-hidden="true"></div>
+<div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h" tabindex="-1"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="config.js"></script>
+<script src="net.js"></script>
+<script src="club.js"></script>
+<script src="art.js"></script>
+<script src="scene.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

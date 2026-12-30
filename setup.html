@@ -1,0 +1,124 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pocket Pair setup</title>
+<style>body{font:700 18px/1.4 ui-rounded,system-ui,sans-serif;margin:0;padding:28px 20px;background:#dff0fb;color:#2b2140}button{font:inherit;font-size:20px;width:100%;padding:18px;border:0;border-radius:16px;background:#ff7a5c;color:#2b1230;box-shadow:0 5px 0 #cf4f38}textarea{width:100%;box-sizing:border-box;height:40vh;margin-top:24px;font:12px/1.4 monospace;border:0;border-radius:12px;padding:12px}</style>
+<h1>Set up the table</h1><p>Copy this, then paste it into the SQL Editor in Supabase and tap Run.</p><button id="b">Copy setup</button><textarea id="t" readonly aria-label="Setup text">begin;
+-- Pocket Pair: a small, sealed-off box for one couple&#x27;s poker game.
+-- Nothing here reads or changes any other table. The page can only call the pocket_* functions,
+-- and every one of them needs the private table code.
+create schema if not exists pocket;
+revoke all on schema pocket from public;
+create table pocket.rooms (
+  id int generated always as identity primary key,
+  code_hash bytea not null unique,      -- the code itself is never stored
+  boss_hash bytea not null,
+  n bigint not null default 0
+);
+create table pocket.docs (
+  room int not null references pocket.rooms(id) on delete cascade,
+  path text not null, data jsonb, n bigint not null, at timestamptz not null default now(),
+  primary key (room, path)
+);
+create index docs_n on pocket.docs (room, n);
+create table pocket.leases (
+  room int not null references pocket.rooms(id) on delete cascade,
+  name text not null, holder text not null, until timestamptz not null, primary key (room, name)
+);
+alter table pocket.rooms enable row level security;
+alter table pocket.docs enable row level security;
+alter table pocket.leases enable row level security;
+
+create function pocket.room(code text) returns int language plpgsql stable set search_path = &#x27;&#x27; as $$
+declare r int;
+begin
+  if code is null or length(code) not between 16 and 80 then raise exception &#x27;bad code&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  select id into r from pocket.rooms where code_hash = sha256(convert_to(code, &#x27;UTF8&#x27;));
+  if r is null then raise exception &#x27;bad code&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  return r;
+end $$;
+
+create function pocket.mix(a jsonb, b jsonb) returns jsonb language plpgsql immutable set search_path = &#x27;&#x27; as $$
+declare k text; v jsonb;
+begin
+  for k, v in select * from jsonb_each(b) loop
+    if jsonb_typeof(v) = &#x27;object&#x27; and jsonb_typeof(a -&gt; k) = &#x27;object&#x27; then a := jsonb_set(a, array[k], pocket.mix(a -&gt; k, v));
+    else a := a || jsonb_build_object(k, v); end if;
+  end loop;
+  return a;
+end $$;
+
+-- every write takes the room&#x27;s counter first, so changes are numbered in the order they really happen
+create function pocket.put(r int, p text, d jsonb) returns bigint language plpgsql set search_path = &#x27;&#x27; as $$
+declare c bigint;
+begin
+  if p !~ &#x27;^(players|tables|live|config|locks)/[A-Za-z0-9_~.-]{1,120}$&#x27; then raise exception &#x27;bad path&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  if d is not null and (jsonb_typeof(d) &lt;&gt; &#x27;object&#x27; or pg_column_size(d) &gt; 200000) then raise exception &#x27;bad data&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  update pocket.rooms set n = n + 1 where id = r returning n into c;
+  insert into pocket.docs as t (room, path, data, n) values (r, p, d, c)
+    on conflict (room, path) do update set data = excluded.data, n = excluded.n, at = now();
+  if (select count(*) from pocket.docs where room = r) &gt; 400 then
+    delete from pocket.docs where room = r and data is null and at &lt; now() - interval &#x27;3 days&#x27;;
+    if (select count(*) from pocket.docs where room = r) &gt; 600 then raise exception &#x27;full&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  end if;
+  return c;
+end $$;
+
+create function public.pocket_pull(code text, since bigint default 0) returns jsonb
+language sql stable security definer set search_path = &#x27;&#x27; as $$
+  with r as (select id, n from pocket.rooms where id = pocket.room(code))
+  select jsonb_build_object(&#x27;n&#x27;, r.n, &#x27;docs&#x27;, coalesce((select jsonb_agg(jsonb_build_array(d.path, d.n, d.data)) from pocket.docs d where d.room = r.id and d.n &gt; since), &#x27;[]&#x27;::jsonb)) from r
+$$;
+create function public.pocket_get(code text, path text) returns jsonb
+language sql stable security definer set search_path = &#x27;&#x27; as $$
+  select jsonb_build_object(&#x27;n&#x27;, d.n, &#x27;data&#x27;, d.data) from (select pocket.room(pocket_get.code) id) r left join pocket.docs d on d.room = r.id and d.path = pocket_get.path
+$$;
+create function public.pocket_set(code text, path text, data jsonb) returns bigint
+language plpgsql security definer set search_path = &#x27;&#x27; as $$
+begin
+  if data is null then raise exception &#x27;bad data&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  return pocket.put(pocket.room(code), path, data);
+end $$;
+create function public.pocket_merge(code text, path text, data jsonb) returns jsonb
+language plpgsql security definer set search_path = &#x27;&#x27; as $$
+declare r int := pocket.room(code); old jsonb; new jsonb;
+begin
+  if data is null or jsonb_typeof(data) &lt;&gt; &#x27;object&#x27; then raise exception &#x27;bad data&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  perform 1 from pocket.rooms x where x.id = r for update;
+  select d.data into old from pocket.docs d where d.room = r and d.path = pocket_merge.path;
+  if old is null then raise exception &#x27;missing&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  new := pocket.mix(old, data);
+  return jsonb_build_object(&#x27;n&#x27;, pocket.put(r, path, new), &#x27;data&#x27;, new);
+end $$;
+create function public.pocket_del(code text, path text) returns bigint
+language plpgsql security definer set search_path = &#x27;&#x27; as $$
+begin return pocket.put(pocket.room(code), path, null); end $$;
+create function public.pocket_lock(code text, name text, holder text, ttl int default 2000) returns boolean
+language plpgsql security definer set search_path = &#x27;&#x27; as $$
+#variable_conflict use_column
+declare r int := pocket.room(code); ok boolean;
+begin
+  if length(name) &gt; 100 or length(holder) &gt; 100 then raise exception &#x27;bad data&#x27; using errcode = &#x27;P0001&#x27;; end if;
+  if ttl &lt; 0 then delete from pocket.leases l where l.room = r and l.name = pocket_lock.name and l.holder = pocket_lock.holder; return true; end if;
+  insert into pocket.leases as l (room, name, holder, until)
+    values (r, pocket_lock.name, pocket_lock.holder, clock_timestamp() + make_interval(secs =&gt; least(greatest(ttl, 1000), 10000) / 1000.0))
+    on conflict (room, name) do update set holder = excluded.holder, until = excluded.until
+    where l.until &lt; clock_timestamp() or l.holder = excluded.holder
+    returning true into ok;
+  return coalesce(ok, false);
+end $$;
+create function public.pocket_boss(code text, key text) returns boolean
+language sql stable security definer set search_path = &#x27;&#x27; as $$
+  select exists (select 1 from pocket.rooms where id = pocket.room(code) and boss_hash = sha256(convert_to(coalesce(key, &#x27;&#x27;), &#x27;UTF8&#x27;)))
+$$;
+revoke all on all functions in schema pocket from public;
+do $$ declare f text; begin
+  foreach f in array array[&#x27;pocket_pull(text,bigint)&#x27;,&#x27;pocket_get(text,text)&#x27;,&#x27;pocket_set(text,text,jsonb)&#x27;,&#x27;pocket_merge(text,text,jsonb)&#x27;,&#x27;pocket_del(text,text)&#x27;,&#x27;pocket_lock(text,text,text,int)&#x27;,&#x27;pocket_boss(text,text)&#x27;] loop
+    execute &#x27;revoke all on function public.&#x27; || f || &#x27; from public, authenticated&#x27;;
+    execute &#x27;grant execute on function public.&#x27; || f || &#x27; to anon&#x27;;
+  end loop;
+end $$;
+
+insert into pocket.rooms (code_hash, boss_hash) values (decode(&#x27;ff7709ce37a71ce74e22285f4baf682440be0043946594f6534ecc1eca95e4fb&#x27;, &#x27;hex&#x27;), decode(&#x27;9f5acb810fa7f90d4095c0a8e17df9de5bf3587d5858ef524e2d7058dea8fefa&#x27;, &#x27;hex&#x27;));
+commit;
+notify pgrst, &#x27;reload schema&#x27;;
+select &#x27;Pocket Pair is ready&#x27; as done;
+</textarea>
+<script>b.onclick=async()=>{try{await navigator.clipboard.writeText(t.value)}catch(e){t.focus();t.setSelectionRange(0,t.value.length);document.execCommand('copy')}b.textContent='Copied'}</script></html>

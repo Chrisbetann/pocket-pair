@@ -104,7 +104,7 @@ h1,.boom{font-weight:900;font-synthesis:none}h1{font-size:clamp(38px,11.5vw,64px
 .rl{font-size:14px;line-height:17px;height:17px;font-weight:850;white-space:nowrap;max-width:calc(var(--bc)*5.4);overflow:hidden;text-overflow:ellipsis}
 .line{min-height:23px;font-weight:850;font-size:18px;text-align:center;line-height:1.2;flex:none;max-width:100%;text-wrap:balance}
 
-.self{position:relative;display:grid;grid-template:"side hand info" auto "dock dock dock" auto/minmax(0,1fr) auto minmax(0,1fr);align-items:end;column-gap:8px;padding:0 14px 14px}
+.self{position:relative;display:grid;grid-template:"side hand info" auto "coach coach coach" auto "dock dock dock" auto/minmax(0,1fr) auto minmax(0,1fr);align-items:end;column-gap:8px;padding:0 14px 14px}
 .side{position:relative;grid-area:side;display:grid;gap:7px;justify-items:start;padding-bottom:4px}
 .who.mug{position:relative;width:62px;height:62px;border-radius:18px;background:var(--paper);box-shadow:inset 0 -5px 0 var(--paper2),0 2px 6px rgba(30,15,40,.2);display:block}.mug .av{position:absolute;left:4px;right:4px;bottom:5px;width:54px;height:58px}.mug:active{translate:0 3px}
 .mug .bub{left:2px;top:auto;bottom:calc(100% + 7px);border-radius:14px 14px 14px 4px}
@@ -171,4 +171,23 @@ input[type=range]::-moz-range-track{height:14px;border-radius:5px;background:var
 @media (min-width:760px) and (min-aspect-ratio:12/10){.doortop{padding-top:5vh}h1{font-size:60px}.lobin .foot{left:50%;bottom:30px}.lobin .crowd{right:50%;bottom:40px}.crowd{bottom:96px}.who1{width:150px}}
 @media (max-height:620px){.crowd{bottom:98px}.lobin .crowd{bottom:192px}.doortop{padding-top:20px}h1{font-size:40px}.doortop p{margin-top:6px;font-size:16px}.foot{bottom:16px;gap:8px}.lobin .foot .btn{min-height:52px}.who1 .av{max-height:30vh}.lobin .crowd .av{max-height:32vh}}
 .still .av *{animation:none!important}
+
+/* the coach: one quiet line between your cards and your buttons. Tap it for the full story. */
+.coach{grid-area:coach;display:flex;align-items:center;justify-content:center;gap:9px;min-height:30px;margin-top:5px;padding:0 4px;color:inherit;font-size:15px;font-weight:750;line-height:1.2;text-align:left;position:relative;width:100%}.coach[hidden]{display:none}.coach.tall{min-height:38px}.coach::after{content:"";position:absolute;inset:-4px 0}
+.coach span b{font-weight:900;font-size:1.13em;margin-right:8px}.coach.wait{opacity:.45;transition:opacity .2s .25s}.coach>span{text-wrap:balance;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.sc{flex:none;font-style:normal;font-size:13px;font-weight:850;border-radius:10px;padding:3px 8px 5px;background:var(--paper);color:var(--ink);box-shadow:inset 0 -3px 0 var(--sc)}.sc b{font-size:17px;font-weight:900}.lv1{--sc:#e2705c}.lv2{--sc:#e9b13b}.lv3{--sc:#58b368}
+.btn.rec{outline:3px solid #fff;outline-offset:2px;animation:upin .3s cubic-bezier(.3,1.5,.5,1) both,nod 2.4s .5s ease-in-out infinite}@keyframes nod{0%,70%,100%{translate:0 0}80%{translate:0 -4px}90%{translate:0 0}}
+.meter{display:flex;align-items:center;gap:14px}.meter>b{font-size:42px;font-weight:900;line-height:1}.meter small{font-size:18px;opacity:.7}.meter div{flex:1;display:grid;grid-template-columns:repeat(10,1fr);gap:4px}.meter i{height:20px;border-radius:6px;background:var(--paper2)}.meter i.on{background:var(--act)}
+.facts{display:grid;gap:2px;margin:12px 0}.fact{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:2px solid var(--paper2);font-size:17px}.fact:last-child{border:0}.fact b{font-weight:900;text-align:right}
+/* showing a card */
+@container game (max-width: 560px){.self:has(.four4) .eye{grid-auto-flow:column;gap:8px}.self:has(.four4) .eye button{font-size:0;padding:0 9px 4px;gap:0}.self:has(.four4) .eye .ic{width:18px;height:18px}}
+@container game (min-aspect-ratio: 12/10){.self:has(.four4) .eye{grid-auto-flow:column;gap:8px}.self:has(.four4) .eye button{font-size:0;padding:0 9px 4px;gap:0}.self:has(.four4) .eye .ic{width:18px;height:18px}}
+.eye{display:grid;gap:9px;justify-items:end}.eye .lit{background:var(--act);color:var(--act-ink);box-shadow:inset 0 -4px 0 rgba(0,0,0,.18)}.eye:empty{display:none}.sw:disabled{opacity:.5}.self .hand[data-blind="1"] .card{outline:2px dashed rgba(255,255,255,.75);outline-offset:3px}.eye button{display:flex;align-items:center;gap:5px;min-height:34px;padding:0 11px 4px;border-radius:12px;background:var(--paper);color:var(--ink);font-size:14px;font-weight:850;box-shadow:inset 0 -4px 0 var(--paper2),0 2px 5px rgba(30,15,40,.2);position:relative}.eye button::after{content:"";position:absolute;inset:-6px}.eye .ic{width:18px;height:18px}
+.ask{display:grid;gap:7px;min-height:58px;align-content:center}.ask p{font-size:16px;font-weight:850;text-align:center;line-height:1.15}.ask p b{font-weight:900}.ask>div{display:flex;gap:7px;justify-content:center}.ask .btn{min-height:44px;padding:0 15px 5px;font-size:16px;flex:0 1 auto;border-radius:14px;gap:6px;display:flex;align-items:center;justify-content:center;animation:upin .25s cubic-bezier(.3,1.4,.5,1) both}.ask .btn .ic{width:20px;height:20px}.ask .btn.x{padding:0 11px 5px}.ask.price .btn{padding-inline:12px;flex:1 1 0;max-width:92px}.ask.two .btn{flex:1 1 0;max-width:230px;white-space:nowrap}
+.self .hand.pick .card{cursor:pointer;animation:lift 1s ease-in-out infinite alternate;outline:3px solid #fff;outline-offset:2px}.self .hand.pick .card:nth-child(even){animation-delay:-.5s}@keyframes lift{from{translate:0 0}to{translate:0 -9px}}
+.self .hand .card.seen::before{content:"Shown";position:absolute;left:50%;top:-9px;translate:-50% 0;z-index:4;font-size:12px;font-weight:900;line-height:1;padding:3px 7px 4px;border-radius:8px;background:var(--act);color:var(--act-ink)}
+@container game (max-height: 600px){.ask{min-height:52px;gap:5px}.ask .btn{min-height:40px}.coach{margin-top:2px;min-height:26px;font-size:14px}.coach.tall{min-height:34px}}
+@container game (max-width: 420px){.eye button{padding:0 8px 4px;font-size:13px;gap:4px;min-height:32px}.eye .ic{width:15px;height:15px}.eye{gap:7px}.self .hand:not(.four4) .card{--w:calc(var(--hc)*.95)}}
+@container game (max-width: 400px){.ask .btn{font-size:15px;padding-inline:10px}.coach{font-size:14px}}
+.sizing .coach{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.cover{display:none!important}}

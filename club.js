@@ -178,10 +178,42 @@ class Club {
   }
   vote(tid, i, n) { const s = this.table(tid); if (s.ph !== 'rit' || !this.mine(tid, i)) return Promise.resolve(); return this.mark(tid, s.seats[i].pid, { vote: { h: s.hand, sid: s.seats[i].sid, n } }).catch(e => this.fail(e)); }
   votes(tid) { const s = this.table(tid); return s.seats.map(p => { const f = p && this.flag(tid, p.pid).vote; return f && f.h === s.hand && f.sid === p.sid && f.n >= 1 && f.n <= 4 ? f.n : 0; }); }
-  show(tid, i) { const s = this.table(tid); return this.mark(tid, s.seats[i].pid, { show: s.dk.slice(0, 12) }).catch(e => this.fail(e)); }
-  shown(tid, i) { const s = this.table(tid), p = s.seats[i]; return !!p && !!s.dk && this.flag(tid, p.pid).show === s.dk.slice(0, 12); }
+  /* Showing cards. Each player writes only their own note: which cards they turned over, what they asked for, what they answered. */
+  hid(tid) { return (this.table(tid).dk || '').slice(0, 12); }
+  /* which of seat i's cards are turned over this hand, one bit each */
+  faces(tid, i) { const s = this.table(tid), p = s.seats[i], k = this.hid(tid), f = p && k ? this.flag(tid, p.pid).show : null; return !f ? 0 : f === k ? 15 : f.k === k ? f.m & 15 : 0; }
+  show(tid, i, m = 15, more) { const k = this.hid(tid); return this.mark(tid, this.table(tid).seats[i].pid, { show: { k, m: this.faces(tid, i) | m }, hold: '', ...more }).catch(e => this.fail(e)); }
+  hold(tid, i, on) { const k = this.hid(tid); return this.mark(tid, this.table(tid).seats[i].pid, { hold: on ? k : '' }).catch(() => {}); }
+  /* ask to see a card, free or for a price */
+  want(tid, i, n) { const p = this.table(tid).seats[i]; return this.mark(tid, p.pid, { want: { k: this.hid(tid), id: uid(), n: Math.max(0, Math.min(n | 0, p.stack - 1)) }, hold: '' }).catch(e => this.fail(e)); }
+  /* what seat i asked for this hand, and how the other player answered: 0 not yet, 1 yes, -1 no */
+  asked(tid, i) {
+    const s = this.table(tid), p = s.seats[i], q = s.seats[1 - i], w = p && this.flag(tid, p.pid).want; if (!q || !w || !w.id || w.k !== this.hid(tid)) return null;
+    const a = this.flag(tid, q.pid).ans; return { id: w.id, n: isInt(w.n) && w.n > 0 ? w.n : 0, ok: a && a.id === w.id ? (a.ok ? 1 : -1) : 0 };
+  }
+  answer(tid, i, m) { const a = this.asked(tid, 1 - i); if (!a || a.ok) return Promise.resolve(); const ans = { id: a.id, ok: m ? 1 : 0 }; return m ? this.show(tid, i, m, { ans }) : this.mark(tid, this.table(tid).seats[i].pid, { ans, hold: '' }).catch(e => this.fail(e)); }
+  /* agreed prices, paid as the next hand is dealt */
+  gifts(tid) { const s = this.table(tid); return s.ph !== 'done' ? [] : [0, 1].map(i => { const a = this.asked(tid, i); return a && a.ok === 1 && a.n ? { from: s.seats[i].pid, to: s.seats[1 - i].pid, amt: a.n } : null; }).filter(Boolean); }
+  /* ---------- tricks: each is a promise the other phone can see ---------- */
+  /* armed for the next deal: straddle or play blind */
+  arm(tid, i, what, on) { const s = this.table(tid); return this.mark(tid, s.seats[i].pid, { [what]: on ? { h: s.hand + 1 } : '' }).catch(e => this.fail(e)); }
+  armed(tid, i, what) { const s = this.table(tid), f = s.seats[i] && this.flag(tid, s.seats[i].pid)[what]; return !!f && f.h === s.hand + 1; }
+  /* playing this hand without having looked */
+  blind(tid, i) { const s = this.table(tid), f = s.seats[i] && this.flag(tid, s.seats[i].pid).blind; return !!f && f.h === s.hand && s.ph === 'bet' && !s.seats[i].fold; }
+  look(tid, i) { return this.mark(tid, this.table(tid).seats[i].pid, { blind: '' }).catch(() => {}); }
+  /* a bet promised before the next card: f is the share of the pot, 0 means check */
+  dark(tid, i, f) { const s = this.table(tid); return this.mark(tid, s.seats[i].pid, { dark: { k: this.hid(tid), st: s.st + 1, f } }).catch(e => this.fail(e)); }
+  darkAt(tid, i) { const s = this.table(tid), d = s.seats[i] && this.flag(tid, s.seats[i].pid).dark; return d && d.k && d.k === this.hid(tid) && d.st >= s.st && s.ph === 'bet' && [0, .5, 1].includes(d.f) ? d : null; }
+  /* how long to keep the next hand back while someone is choosing, answering or looking */
+  pause(tid) {
+    const s = this.table(tid), k = this.hid(tid); if (s.ph !== 'done' || !k) return 0; const now = Date.now(), seen = this.looks = this.looks || {}; let left = 0;
+    const wait = (key, ms) => { if (!seen[key]) seen[key] = now; left = Math.max(left, seen[key] + ms / this.speed - now); };
+    s.seats.forEach((p, i) => { if (!p) return; const a = this.asked(tid, i); if (this.flag(tid, p.pid).hold === k) wait('h' + k + i, 12000); if (a && !a.ok) wait('w' + a.id, 15000); if (a && a.ok) wait('a' + a.id, a.ok > 0 ? 3200 : 1500); const m = s.res && s.res.how === 'fold' ? this.faces(tid, i) : 0; if (m) wait('f' + k + i + m, 2800); });
+    return Math.max(0, left);
+  }
+  shown(tid, i) { const all = this.table(tid).game === 'plo' ? 15 : 3; return (this.faces(tid, i) & all) === all; }
   topUp(tid, i, amt) {
-    const p = this.table(tid).seats[i]; amt = Math.min(amt, this.wallet(p.pid)); if (!isInt(amt) || amt < 1) return Promise.resolve();
+    const p = this.table(tid).seats[i]; if (!p) return Promise.resolve(); amt = Math.min(amt, this.wallet(p.pid)); if (!isInt(amt) || amt < 1) return Promise.resolve();
     return this.mark(tid, p.pid, { top: { id: uid(), sid: p.sid, amt } }).catch(e => this.fail(e));
   }
   /* chips waiting to land at the start of the next hand */
@@ -193,7 +225,7 @@ class Club {
   async leave(tid, pid) {
     const s = this.table(tid), i = s.seats.findIndex(p => p && p.pid === pid); if (i < 0) return;
     const sid = s.seats[i].sid; await this.mark(tid, pid, { left: sid });
-    await this.guarded(tid, cur => { const j = cur.seats.findIndex(p => p && p.sid === sid); return j < 0 ? null : E.apply(cur, { t: 'leave', seat: j, sid }); });
+    await this.guarded(tid, cur => { const j = cur.seats.findIndex(p => p && p.sid === sid); return j < 0 ? null : E.apply(cur, { t: 'leave', seat: j, sid, gifts: this.gifts(tid) }); });
   }
   /* the screen calls this once it has finished showing the result of a hand */
   seen(tid) { this.shownAt[tid] = this.table(tid).v; this.tick(); }
@@ -229,14 +261,15 @@ class Club {
       }
       if ((s.ph === 'idle' || s.ph === 'done') && s.seats[0] && s.seats[1]) {
         const able = s.seats.every((p, i) => p.stack > 0 || this.pending(tid, i));
-        const calm = s.ph === 'idle' || this.shownAt[tid] === v || Date.now() - this.since[tid] > (s.res && s.res.how === 'show' ? 24000 : 9000) / this.speed;
-        if (!calm) this.later('calm' + tid + v, 2000, () => this.change('tables'));
+        const calm = s.ph === 'idle' || this.shownAt[tid] === v || Date.now() - this.since[tid] > (s.res && s.res.how === 'show' ? 24000 : 9000) / this.speed, held = this.pause(tid);
+        if (held) this.later('held' + tid + v, Math.min(held, 900) * this.speed, () => this.change('tables'));
+        else if (!calm) this.later('calm' + tid + v, 2000, () => this.change('tables'));
         else if (able) {
-          const dealer = s.hand ? 1 - s.btn : 0, wait = s.ph === 'idle' ? 1500 : s.res.how === 'show' ? 3200 + 900 * (s.runs.length - 1) : 1500;
-          const make = c => E.apply(c, { t: 'next', cfg: this.config, ask: this.config.ask, tops: [0, 1].map(i => this.pending(tid, i)).filter(Boolean) });
+          const dealer = s.hand ? 1 - s.btn : 0, wait = s.ph === 'idle' ? 1500 : s.res.how === 'show' ? 3200 + 900 * (s.runs.length - 1) : 2400, go = () => still() && !this.pause(tid);
+          const make = c => E.apply(c, { t: 'next', gifts: this.gifts(tid), straddle: this.armed(tid, dealer, 'straddle') ? c.seats[dealer].pid : '', cfg: this.config, ask: this.config.ask, tops: [0, 1].map(i => this.pending(tid, i)).filter(Boolean) });
           if (!this.around(tid, 0) || !this.around(tid, 1)) this.later('idle' + tid + v, 1500, () => this.change('tables'));
-          else if (own(dealer)) this.later('next' + tid + v, wait, () => still() && this.commit(tid, make(this.table(tid))));
-          else this.later('nextx' + tid + v, wait + 5000, () => still() && this.stepIn(tid, v, make));
+          else if (own(dealer)) this.later('next' + tid + v, wait, () => go() && this.commit(tid, make(this.table(tid))));
+          else this.later('nextx' + tid + v, wait + 5000, () => go() && this.stepIn(tid, v, make));
         }
       }
     }

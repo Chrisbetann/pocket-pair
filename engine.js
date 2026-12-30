@@ -236,6 +236,14 @@ function closeStreet(s, ask) {
 }
 
 const whole = n => Number.isInteger(n) && n > 0;
+/* chips one player promised the other for a look at a card. Only between hands, and never someone's last chip. */
+function treat(s, list) {
+  if (s.ph !== 'done') return;
+  for (const g of (list || []).slice(0, 2)) {
+    const a = s.seats.find(p => p && p.pid === g.from), b = s.seats.find(p => p && p.pid === g.to); if (!a || !b || a === b || !whole(g.amt)) continue;
+    const n = Math.min(g.amt, a.stack - 1); if (n > 0) { a.stack -= n; b.stack += n; }
+  }
+}
 function apply(old, ev) {
   const s = copy(old), i = ev.seat, me = s.seats[i];
   s.v++; s.mv = null;
@@ -253,6 +261,7 @@ function apply(old, ev) {
     case 'next': {
       if (s.ph !== 'idle' && s.ph !== 'done') return null;
       if (!s.seats[0] || !s.seats[1]) return null;
+      treat(s, ev.gifts);
       for (const p of s.seats) {
         const top = (ev.tops || []).find(t => t.pid === p.pid && whole(t.amt) && t.id && t.id !== p.top);
         if (top) { p.stack += top.amt; p.buy += top.amt; p.top = top.id; }
@@ -266,12 +275,14 @@ function apply(old, ev) {
       s.btn = s.hand === 0 ? parseInt(sha(s.seed + 'btn')[0], 16) % 2 : 1 - s.btn;
       s.hand++;
       s.seed = sha(s.seed + '|hand'); s.dk = sha(s.seed + '|deal');
-      Object.assign(s, { ph: 'bet', board: [], st: 0, pot: 0, runs: null, res: null, from: 0 });
+      Object.assign(s, { ph: 'bet', board: [], st: 0, pot: 0, runs: null, res: null, from: 0, log: { h: s.hand, a: [] } });
       s.seats.forEach(p => Object.assign(p, { bet: 0, tot: 0, fold: 0, acted: 0, in: 1, say: null }));
       const a = s.seats[s.btn], b = s.seats[1 - s.btn];
       const pay = (p, n) => { const x = Math.min(n, p.stack); p.stack -= x; p.bet = x; p.tot = x; };
-      pay(a, s.sb); pay(b, s.bb);
-      s.cur = Math.max(a.bet, b.bet); s.mr = s.bb; s.turn = s.btn; s.mv = { k: 'deal' };
+      /* a straddle: the dealer puts in two big blinds unseen, the other player goes first and the dealer goes last */
+      s.str = ev.straddle && ev.straddle === a.pid && a.stack > s.bb * 2 && b.stack > s.bb * 2 ? 1 : 0;
+      pay(a, s.str ? s.bb * 2 : s.sb); pay(b, s.bb);
+      s.cur = Math.max(a.bet, b.bet); s.mr = s.str ? s.bb * 2 : s.bb; s.turn = s.str ? 1 - s.btn : s.btn; s.mv = { k: 'deal' };
       if ((a.stack === 0 && b.bet >= a.bet) || (b.stack === 0 && a.bet >= b.bet)) closeStreet(s, ev.ask);
       return s;
     }
@@ -279,6 +290,7 @@ function apply(old, ev) {
       if (ev.on !== undefined && ev.on !== old.v) return null;
       const l = legal(s, i); if (!l) return null;
       const op = s.seats[1 - i]; let put = 0;
+      const note = (k, n, to) => { s.log = s.log && s.log.h === s.hand ? s.log : { h: s.hand, a: [] }; s.log.a.push([s.st, i, k, n, total(old), to]); }; /* the betting so far, for the coach */
       if (ev.k === 'fold') { me.say = { k: 'fold' }; s.mv = { k: 'fold', s: i, n: 0 }; foldOut(s, i); return s; }
       if (ev.k === 'check') { if (!l.canCheck) return null; me.say = { k: 'check' }; }
       else if (ev.k === 'call') { if (l.canCheck) return null; put = l.call; me.say = { k: put === me.stack ? 'allin' : 'call', n: put }; }
@@ -291,6 +303,7 @@ function apply(old, ev) {
       } else return null;
       me.stack -= put; me.bet += put; me.tot += put; me.acted = 1;
       s.mv = { k: ev.k, s: i, n: put };
+      note(ev.k, put, me.bet);
       const shut = ev.k !== 'raise' && (op.acted || op.stack === 0 || me.stack === 0);
       if (shut) closeStreet(s, ev.ask); else s.turn = 1 - i;
       return s;
@@ -302,7 +315,7 @@ function apply(old, ev) {
     }
     case 'leave': {
       if (!me || (ev.sid && ev.sid !== me.sid)) return null;
-      let won = null;
+      let won = null; treat(s, ev.gifts);
       if (s.ph === 'rit') runOut(s, 1);
       else if (s.ph === 'bet') { foldOut(s, i); won = { s: 1 - i, n: s.res.pot }; }
       s.outs = s.outs.concat({ sid: me.sid, pid: me.pid, amt: me.stack, buy: me.buy }).slice(-12);
@@ -314,6 +327,7 @@ function apply(old, ev) {
     }
     case 'clear': { /* the bank closes the table: an unfinished hand is cancelled and every chip goes home */
       if (!s.seats[0] && !s.seats[1]) return null;
+      treat(s, ev.gifts);
       s.seats.forEach((p, j) => {
         if (!p) return;
         const back = s.ph === 'bet' || s.ph === 'rit' ? p.tot : 0;

@@ -12,7 +12,7 @@ const keep = {
   get(k, d) { try { const v = localStorage.getItem('pp-' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('pp-' + k, JSON.stringify(v)); } catch (e) { /* private browsing */ } },
 };
-const ui = { screen: 'door', sheet: null, raise: null, sound: keep.get('sound', true), four: keep.get('four', true), hide: keep.get('hide', false), bring: keep.get('bring', 1000), bank: 500, from: '', to: '', plo: 3, tab: 'give', draft: null, edit: null, across: '', tray: -1 };
+const ui = { screen: 'door', sheet: null, raise: null, sound: keep.get('sound', true), four: keep.get('four', true), hide: keep.get('hide', false), bring: keep.get('bring', 1000), bank: 500, from: '', to: '', plo: 3, tab: 'give', draft: null, edit: null, across: '', tray: -1, coach: keep.get('coach', false), clevel: keep.get('clevel', 2), cscore: keep.get('cscore', true), pick: null, offer: '', tricks: false };
 let invite = '', club = null, room = null, shared = false, owner = null;
 const past = [];
 
@@ -66,7 +66,7 @@ function cards(box, list, anim) {
       if (!w.slot && (anim === 'drop' || anim === 'squeeze' || anim === 'thud')) { void el.offsetWidth; el.classList.add(anim === 'thud' ? 'thud' : 'drop'); if (anim === 'squeeze') el.classList.add('squeeze'); el.style.animationDelay = nth++ * (anim === 'thud' ? 50 : 130) + 'ms'; }
       if (flip) { el._up = !!w.up; el.classList.remove('slot', 'hot', 'low'); return; }
     }
-    el._up = !!w.up; el.classList.toggle('up', !!w.up); el.classList.toggle('slot', !!w.slot); el.classList.toggle('hot', !!w.hot); el.classList.toggle('low', !!w.low);
+    el._up = !!w.up; el.classList.toggle('up', !!w.up); el.classList.toggle('slot', !!w.slot); el.classList.toggle('hot', !!w.hot); el.classList.toggle('low', !!w.low); el.classList.toggle('seen', !!w.seen);
   });
 }
 /* numbers that roll to their new value */
@@ -129,7 +129,7 @@ let shown = null, queued = null, line = [], playing = false, reveal = null, mood
 const seatBox = i => document.querySelector(`#game [data-seat="${i}"]`);
 const part = (i, q) => { const b = seatBox(i); return b && b.querySelector(q); };
 const tagHtml = '<div class="tag"><div class="nm"></div><span class="stk num"></span><em></em></div>';
-const selfHtml = `<div class="side"><button class="who mug" data-do="tray" aria-label="Emotes"></button>${tagHtml}</div><div class="hand" data-hand="1"></div><div class="info"><div class="spot"></div><div class="tip"></div></div><div class="dock"></div>`;
+const selfHtml = `<div class="side"><button class="who mug" data-do="tray" aria-label="Emotes"></button>${tagHtml}</div><div class="hand" data-hand="1"></div><div class="info"><div class="spot"></div><div class="tip"></div><div class="eye"></div></div><button class="coach" data-do="sheet:coach" hidden></button><div class="dock"></div>`;
 const otherHtml = `<div class="who"></div>${tagHtml}<div class="hand"></div><div class="spot"></div>`;
 function frame(s) {
   const [a, b] = places(s), f = facing(), key = a + (f ? 'f' : 'n');
@@ -176,13 +176,13 @@ function paint(s, o = {}) {
     let bub = w.querySelector('.bub'); const st = em ? em.say : say ? SAY[say.k](say.n) : '', bk = em ? 'e' + em.till : s.hand + '.' + s.st;
     if (!st) bub && bub.remove(); else if (!bub || bub.textContent !== st || bub._v !== bk) { bub && bub.remove(); bub = document.createElement('div'); bub.className = 'bub' + (!em && say.k === 'allin' ? ' hot' : ''); bub.textContent = st; bub._v = bk; w.append(bub); }
     const pay = o.hold && s.res ? s.res.win[i] : 0, more = p && club.pending(tid(), i), away = p && !f && !own && club.here && !club.here(p.pid, tid());
-    const t = el.querySelector('.tag'), d = p && s.btn === i && s.hand && s.ph !== 'idle' ? '<i class="dl" title="Dealer">D</i>' : ''; put(t.querySelector('.nm'), p ? (self && !f ? d : `<span>${esc(player(p.pid).name)}</span>${d}`) : ''); num(t.querySelector('.stk'), p ? p.stack - pay : null); put(t.querySelector('em'), more ? `+${n0(more.amt)} next` : away ? 'Away' : '');
+    const t = el.querySelector('.tag'), d = p && s.btn === i && s.hand && s.ph !== 'idle' ? '<i class="dl" title="Dealer">D</i>' : ''; put(t.querySelector('.nm'), p ? (self && !f ? d : `<span>${esc(player(p.pid).name)}</span>${d}`) : ''); num(t.querySelector('.stk'), p ? p.stack - pay : null); put(t.querySelector('em'), more ? `+${n0(more.amt)} next` : away ? 'Away' : p && !self && !f && club.blind(tid(), i) ? 'Playing blind' : '');
     /* cards */
-    const hand = el.querySelector('.hand'), got = p ? E.hole(s, i) : [], live = p && p.in && got.length && !(p.fold && !club.shown(tid(), i)) && !o.nocards, up = live && open(s, i), hide = self && !up && (f || ui.hide);
-    hand.classList.toggle('four4', s.game === 'plo'); if (!hide || !live) hand.classList.remove('peek'); hand.dataset.hide = hide ? 1 : ''; if (!self) hand.classList.toggle('open', !!up);
-    cards(hand, live ? got.map(c => ({ c: self || up ? c : null, both: self, up: up || (self && !hide), hot: hot && hot.has(c), low: hot && !hot.has(c) })) : [], o.deal ? 'thud' : 'flip');
+    const hand = el.querySelector('.hand'), got = p ? E.hole(s, i) : [], told = p ? club.faces(tid(), i) & ((1 << got.length) - 1) : 0, picking = self && own && ui.pick && ui.pick.i === i && ui.pick.k === s.dk, live = p && p.in && got.length && !(p.fold && !told && !picking) && !o.nocards, up = live && open(s, i), dim = !f && live && club.blind(tid(), i), hide = self && !up && (f || ui.hide || (own && dim));
+    hand.classList.toggle('four4', s.game === 'plo'); if (!hide || !live) hand.classList.remove('peek'); hand.dataset.hide = hide ? 1 : ''; hand.dataset.blind = hide && dim ? 1 : ''; if (!self) hand.classList.toggle('open', !!(live && (up || told))); hand.classList.toggle('pick', !!(picking && live)); hand.classList.toggle('told', !!(self && live && told && !up));
+    cards(hand, live ? got.map((c, n) => ({ c: self || up || told >> n & 1 ? c : null, both: self, up: up || !!(told >> n & 1) || (self && !hide), seen: self && !up && !!(told >> n & 1), hot: hot && hot.has(c), low: hot && !hot.has(c) })) : [], o.deal ? 'thud' : 'flip');
     put(el.querySelector('.spot'), p && p.bet ? `<div class="stake">${A.pile(p.bet)}<span>${n0(p.bet)}</span></div>` : od ? `<span class="odds">${Math.round(od[i] * 100)}%</span>` : '');
-    if (self) { const calmly = o.quiet || playing && s.ph !== 'rit' && !o.ready; put(el.querySelector('.tip'), tip(s, i, hide, live, o)); dock(el.querySelector('.dock'), s, i, own, calmly); }
+    if (self) { const calmly = o.quiet || playing && s.ph !== 'rit' && !o.ready; put(el.querySelector('.tip'), tip(s, i, hide, live, o)); eye(el.querySelector('.eye'), s, i, own && !!p && p.in, f, calmly); coachLine(el.querySelector('.coach'), s, i, own && live && !p.fold && (!hide || hand.classList.contains('peek')), calmly); dock(el.querySelector('.dock'), s, i, own, calmly); }
   }
   /* the pot counts every chip in the middle, bets included, so there is only ever one number to read */
   const pot = o.pot ?? (s.ph === 'done' ? (o.hold && s.res ? s.res.pot : 0) : s.ph === 'idle' ? 0 : E.total(s));
@@ -229,10 +229,80 @@ function tip(s, i, hide, live, o) {
   if (s.ph === 'rit' && facing() && live && club.mine(tid(), i) && !club.votes(tid())[i]) return 'Run it how many times? The lower pick counts.';
   if (broke(s, i)) return club.wallet(s.seats[i].pid) > 0 ? 'Out of chips. Buy back in?' : 'Flat broke.';
   if (!live || o.quiet && !s.board.length && s.ph === 'bet' && playing && !o.ready) return '';
-  if (hide) { const b = part(i, '.hand'); if (!b || !b.classList.contains('peek')) return s.ph === 'bet' ? 'Hold cards to look' : ''; }
+  if (hide) { const b = part(i, '.hand'); if (!b || !b.classList.contains('peek')) return s.ph === 'bet' ? (b && b.dataset.blind ? 'Tap cards to look' : 'Hold cards to look') : ''; }
   if (s.ph === 'done') return s.runs && s.runs.length === 1 && (!reveal || reveal.run === 'all') ? esc(s.runs[0].n[i]) : '';
   if (s.seats[i].fold) return ''; return esc(E.holding(E.hole(s, i), o.board || s.board, s.game));
 }
+
+/* ---------- showing a card, asking to see one ---------- */
+const faceUp = (s, i) => club.faces(tid(), i) & ((1 << E.size(s)) - 1);
+/* the small button beside your cards while a hand is on */
+function eye(el, s, i, own, f, calmly) {
+  const all = (1 << E.size(s)) - 1, on = own && !f && !s.seats[i].fold && !club.blind(tid(), i) && s.ph === 'bet' && !(ui.pick && ui.pick.k === s.dk) && faceUp(s, i) !== all;
+  put(el, (on ? `<button data-do="pick" aria-label="Show a card">${A.icon('eye')}Show</button>` : '') + (own && !f && s.ph === 'bet' && !(ui.pick && ui.pick.k === s.dk) ? `<button data-do="tricks" aria-label="Tricks"${club.armed(tid(), i, 'straddle') || club.armed(tid(), i, 'blind') || club.darkAt(tid(), i) ? ' class="lit"' : ''}>${A.icon('star')}Tricks</button>` : ''));
+}
+function cardDock(s, i, f) {
+  const T = tid(), op = s.seats[1 - i], him = op ? esc(nameOf(s, 1 - i)) : '', small = (d, t, c = '') => `<button class="btn ${c}" data-do="${d}">${t}</button>`, over = s.ph === 'done' && s.res && s.res.how === 'fold' && !(playing && reveal);
+  if (ui.pick && ui.pick.i === i && ui.pick.k === s.dk && !f) return `<div class="ask"><p>Tap a card to show ${him || 'it'}</p><div>${small('showall', s.game === 'plo' ? 'All four' : 'Both')}${small('unpick', A.icon('x'), 'x')}</div></div>`;
+  if (!over) return ''; if (f) return club.shown(T, i) ? '' : '<div class="acts"><button class="btn" data-do="show">Show my cards</button></div>'; if (!op) return '';
+  const his = club.asked(T, 1 - i), mine = club.asked(T, i);
+  if (his && !his.ok) return `<div class="ask"><p>${him} ${his.n ? `will pay <b>${n0(his.n)}</b> to see a card` : 'wants to see a card'}</p><div>${small('pick', his.n ? 'Deal' : 'Show one', 'go')}${small('nope', 'No')}</div></div>`;
+  if (ui.offer === s.dk && !mine) { const most = s.seats[i].stack - 1; return `<div class="ask price"><p>See a card for</p><div>${small('want:0', 'Free')}${[1, 2, 5, 10].map(k => k * s.bb).filter(n => n <= most).map(n => small('want:' + n, n0(n), 'go')).join('')}${small('unoffer', A.icon('x'), 'x')}</div></div>`; }
+  const note = mine ? (!mine.ok ? `You asked ${him}${mine.n ? ', offering ' + n0(mine.n) : ''}` : mine.ok < 0 ? him + ' said no' : mine.n ? `You paid ${n0(mine.n)} for that look` : '') : his && his.ok > 0 && his.n ? `${n0(his.n)} from ${him}, next hand` : '';
+  const canShow = faceUp(s, i) !== (1 << E.size(s)) - 1, canAsk = !mine && faceUp(s, 1 - i) !== (1 << E.size(s)) - 1;
+  return (note ? `<div class="ask one"><p>${note}</p>` : '<div class="ask two">') + `<div>${canShow ? small('pick', A.icon('eye') + 'Show a card') : ''}${canAsk ? small('offer', A.icon('chips') + 'Ask to see one') : ''}</div></div>`;
+}
+/* a card the other player turned over, or an answer: say so once */
+const heardShow = {};
+function hearCards() {
+  if (!shown || facing() || !club.at) return; const T = tid(), s = club.table(T), k = s.dk;
+  s.seats.forEach((p, i) => { if (!p || club.mine(T, i)) return; const m = faceUp(s, i), a = club.asked(T, i), was = heardShow[p.pid] || {}; const now = { k, m, a: a ? a.id : '' }; heardShow[p.pid] = now; if (!was.k) return;
+    const bl = club.blind(T, i), dk = club.darkAt(T, i), kd = dk ? dk.st + ':' + dk.f : ''; Object.assign(now, { bl, kd, str: club.armed(T, i, 'straddle') ? s.hand : 0 });
+    if (kd && was.kd !== kd) { snd('pop'); toast(`${club.name(p.pid)} ${DARK[dk.f]} in the dark`); } if (was.bl && !bl && was.k === k && s.ph === 'bet' && !p.fold) toast(club.name(p.pid) + ' peeked');
+    if (m && (was.k !== k || (m & ~was.m))) { snd('card'); if (s.ph === 'bet') toast(club.name(p.pid) + ' showed you a card'); actor(i, 'act-push', 460); } if (a && !a.ok && was.a !== a.id) { snd('turn'); actor(i, 'act-tap', 440); } });
+}
+
+/* ---------- tricks ---------- */
+/* a bet in the dark plays itself the moment the card lands */
+let darkFor = '', darkOut = '';
+function darkPlay() {
+  const s = shown; if (!s || facing() || playing || ui.screen !== 'game' || s.ph !== 'bet') return; const i = mySeat(s), k = s.dk + s.st; if (i < 0 || s.turn !== i || darkFor === k) return;
+  const d = club.darkAt(tid(), i); if (!d || d.st !== s.st || s.seats[i].acted) return; darkFor = k;
+  setTimeout(() => { if (shown && shown.v === s.v) { darkOut = k; if (!playing) rest(); } }, 4500); /* it did not go through: hand the buttons back */
+  setTimeout(() => { const n = shown, l = n && n.v === s.v ? E.legal(n, i) : null; if (!l || playing) { darkFor = ''; return; } snd('chip'); if (!d.f || !l.canRaise || !l.canCheck) act(i, l.canCheck ? 'check' : 'call'); else act(i, 'raise', roundTo(d.f * l.pot, n, l)); }, calm.matches ? 200 : 850);
+}
+const DARK = { 0: 'checks', .5: 'bets half the pot', 1: 'bets the pot' };
+function trickSheet() {
+  const s = shown, i = s ? mySeat(s) : -1; if (i < 0) return head('Tricks'); const T = tid(), deal = s.btn !== i, d = club.darkAt(T, i), can = s.ph === 'bet' && s.st < 3 && s.btn !== i && s.turn !== i && !s.seats[i].fold && s.seats[i].stack > 0 && s.seats[1 - i].stack > 0 && !d;
+  const why = d ? `Locked in: you ${{ 0: 'check', .5: 'bet half the pot', 1: 'bet the pot' }[d.f]} in the dark.` : s.st > 2 ? 'No more cards to come this hand.' : s.btn === i ? 'You act last this hand, so this one is for the other player.' : 'Ready once you\'ve acted and it\'s their turn.';
+  const row = (k, on, off, t, x) => `<button class="sw" role="switch" aria-checked="${on}" data-do="arm:${k}" ${off ? 'disabled' : ''}><span>${t}<small>${x}</small></span><i></i></button>`;
+  return head('Tricks') + `<div class="grp"><h3>Next hand</h3>${row('straddle', club.armed(T, i, 'straddle'), !deal, 'Straddle for ' + n0(club.config.bb * 2), deal ? 'Put it in before you see a card, and act last' : 'Only when you deal. Yours the hand after next')}${row('blind', club.armed(T, i, 'blind'), false, 'Play blind', 'Your cards stay face down until you tap them')}</div>
+    <div class="grp"><h3>Bet the next card in the dark</h3>${can ? `<div class="seg" role="group">${[[0, 'Check'], [.5, '½ pot'], [1, 'Pot']].map(([f, t]) => `<button data-do="dark:${f}">${t}</button>`).join('')}</div><p>No take-backs. It plays itself when the card lands.</p>` : `<p>${why}</p>`}</div>`;
+}
+
+/* ---------- the coach ---------- */
+/* It thinks on its own thread so the table never stutters. It gets your cards, the board and the betting, nothing else. */
+const coachOf = { w: null, n: 0, wait: new Map(), memo: new Map() };
+function think(v, done) {
+  if (coachOf.w === null) { try { const at = (document.querySelector('script[src*="coach.js"]') || {}).src; coachOf.w = new Worker(at); coachOf.w.onmessage = m => { const f = coachOf.wait.get(m.data.id); coachOf.wait.delete(m.data.id); if (f) f(m.data.r); }; coachOf.w.onerror = () => { coachOf.w = false; const all = [...coachOf.wait.values()]; coachOf.wait.clear(); all.forEach(f => f(undefined)); }; } catch (e) { coachOf.w = false; } }
+  const here = () => setTimeout(() => { let r = null; try { r = window.Coach.read(v); } catch (e) { r = null; } done(r); }, 30);
+  if (!coachOf.w) return here(); const id = ++coachOf.n; coachOf.wait.set(id, r => (r === undefined ? here() : done(r))); coachOf.w.postMessage({ id, v });
+}
+function advice(s, i) {
+  const k = s.dk.slice(0, 12) + i + '.' + s.v; if (coachOf.memo.has(k)) return coachOf.memo.get(k); coachOf.memo.set(k, null); if (coachOf.memo.size > 40) coachOf.memo.delete(coachOf.memo.keys().next().value);
+  think(window.Coach.view(s, i, E), r => { coachOf.memo.set(k, r); if (!playing) rest(); if (ui.sheet === 'coach') drawSheet(true); }); return null;
+}
+const PLAY = (r, big) => ({ fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet' + (big ? ' ' + n0(r.to) : ''), raise: (big ? 'Raise to ' + n0(r.to) : 'Raise') })[r.act];
+const outsText = d => d.name + ', ' + d.outs + ' outs';
+function coachLine(el, s, i, ok, calmly) {
+  const on = ui.coach && s.seats[i]; el.hidden = !on; el.classList.toggle('tall', ui.clevel > 1); if (!on) { put(el, ''); return; }
+  if (!ok || s.ph !== 'bet' || !window.Coach) { put(el, ''); el.classList.remove('on'); return; }
+  if (calmly) return; const r = advice(s, i); if (!r) { el.classList.add('wait'); return; } el.classList.remove('wait'); el.classList.add('on');
+  const L = ui.clevel, sc = ui.cscore ? `<i class="sc lv${r.score > 7 ? 3 : r.score > 4 ? 2 : 1}" aria-label="Hand strength ${r.score} out of 10"><b>${r.score}</b>/10</i>` : '', d = r.draw, act = L > 1 && r.act;
+  const text = act ? (L > 2 ? r.why + (d && !/draw/i.test(r.why) ? ' ' + outsText(d) + '.' : '') : d ? outsText(d) : r.why.split('. ')[0].replace(/\.$/, '').replace(/^Win about .*, only.*/, 'The price is right').replace(/^Win about .*, but.*/, 'Not worth the price')) : d ? outsText(d) : s.board.length > 2 && s.board.length < 5 ? 'No draw' : s.board.length ? '' : 'Your starting hand';
+  put(el, sc + `<span>${act ? `<b>${PLAY(r, L > 2)}</b>` : ''}${esc(text)}</span>`);
+}
+const recOf = (s, i) => { if (!ui.coach || ui.clevel < 2 || s.ph !== 'bet' || s.turn !== i || facing()) return null; const h = part(i, '.hand'); if (h && h.dataset.hide && !h.classList.contains('peek')) return null; return coachOf.memo.get(s.dk.slice(0, 12) + i + '.' + s.v) || null; };
 
 /* ---------- your buttons: there only when it is your turn ---------- */
 const roundTo = (x, s, l) => { const u = s.sb; let v = Math.round(x / u) * u; return Math.max(l.min, Math.min(l.max, v)); };
@@ -247,9 +317,11 @@ function broke(s, i) { const p = s.seats[i]; return !!p && !!s.seats[1 - i] && p
 function dock(el, s, i, own, calmly) {
   const me = el.parentNode, sizing = !!(ui.raise && ui.raise.i === i && ui.raise.v === s.v && !calmly && s.turn === i && s.ph === 'bet'); me.classList.toggle('sizing', sizing);
   let tray = me.querySelector('.tray'); if (ui.tray === i && own && !sizing) { if (!tray) { tray = document.createElement('div'); tray.className = 'tray still'; const av = player(s.seats[i].pid).av; tray.innerHTML = Object.entries(A.EMOTES).map(([k, [m, t]]) => `<button data-do="emote:${k}">${A.face(av, m)}${t}</button>`).join('') + (s.seats[1 - i] ? Object.keys(A.THROW).map(k => `<button data-do="toss:${k}" aria-label="Throw: ${A.THROW[k].n}">${A.toss(k)}${A.THROW[k].n}</button>`).join('') : ''); me.append(tray); } } else if (tray) tray.remove();
-  const p = s.seats[i], f = facing(), op = s.seats[1 - i], T = tid(), note = t => `<div class="wait"><p>${t}</p></div>`; let h = '';
+  const p = s.seats[i], f = facing(), op = s.seats[1 - i], T = tid(), note = t => `<div class="wait"><p>${t}</p></div>`, cd = own && p && !calmly ? cardDock(s, i, f) : ''; let h = '';
   if (!p) h = note('You are watching this table.');
   else if (!own) h = note(esc(player(p.pid).name) + ' is playing on another phone.');
+  else if (cd) h = cd;
+  else if (s.ph === 'bet' && s.turn === i && !calmly && !f && darkOut !== s.dk + s.st && (club.darkAt(T, i) || {}).st === s.st && !p.acted) h = note('Played in the dark');
   else if (s.ph === 'bet' && s.turn === i && !calmly) {
     const l = E.legal(s, i), r = ui.raise && ui.raise.i === i && ui.raise.v === s.v ? ui.raise : (ui.raise && ui.raise.i === i && (ui.raise = null));
     if (r && l.canRaise) {
@@ -258,8 +330,8 @@ function dock(el, s, i, own, calmly) {
       put(el, html + `<!--${s.v}-->`); const g = el.querySelector('.go'), t = raiseWord(s, l, r.to); if (g.textContent !== t) g.textContent = t;
       const inp = el.querySelector('input'); inp.style.setProperty('--p', pc + '%'); if (document.activeElement !== inp || !inp._drag) inp.value = pc * 10; inp.setAttribute('aria-valuetext', n0(r.to)); return;
     }
-    const callAll = l.call === p.stack;
-    h = `<div class="acts">${l.canCheck ? '' : `<button class="btn" data-do="act:fold">Fold</button>`}<button class="btn ok" data-do="act:${l.canCheck ? 'check' : 'call'}">${l.canCheck ? 'Check' : (callAll ? 'All in ' : 'Call ') + n0(l.call)}</button>${l.canRaise ? `<button class="btn go" data-do="openraise">${l.bet ? 'Bet' : 'Raise'}</button>` : ''}</div>`;
+    const callAll = l.call === p.stack, tipd = recOf(s, i), rec = k => (tipd && tipd.act === k ? ' rec' : '');
+    h = `<div class="acts">${l.canCheck ? '' : `<button class="btn${rec('fold')}" data-do="act:fold">Fold</button>`}<button class="btn ok${rec(l.canCheck ? 'check' : 'call')}" data-do="act:${l.canCheck ? 'check' : 'call'}">${l.canCheck ? 'Check' : (callAll ? 'All in ' : 'Call ') + n0(l.call)}</button>${l.canRaise ? `<button class="btn go${rec(l.bet ? 'bet' : 'raise')}" data-do="openraise">${l.bet ? 'Bet' : 'Raise'}</button>` : ''}</div>`;
   } else if (s.ph === 'rit') {
     const v = club.votes(T);
     h = v[i] ? note(`You picked ${v[i] === 1 ? 'one board' : v[i] + ' boards'}. ${v[1 - i] ? 'Here we go.' : 'Waiting for ' + esc(nameOf(s, 1 - i)) + '.'}`)
@@ -273,7 +345,7 @@ function dock(el, s, i, own, calmly) {
   } else {
     const o2 = esc(nameOf(s, 1 - i)), over = s.ph === 'done' && s.res && !(playing && reveal);
     const msg = over && op.stack < 1 && !club.pending(T, 1 - i) ? o2 + ' is buying back in' : s.ph === 'bet' && s.turn === 1 - i ? (club.here && !f && !club.here(op.pid, T) ? 'Waiting for ' + o2 + ' to come back' : o2 + '\'s turn') : '';
-    h = over && s.res.how === 'fold' && !club.shown(T, i) ? '<div class="acts"><button class="btn" data-do="show">Show my cards</button></div>' : note(msg);
+    h = note(msg);
   }
   put(el, h);
 }
@@ -284,7 +356,7 @@ function feed() {
   if (!queued || queued.v !== s.v || queued.dk !== s.dk || queued.ph !== s.ph) { queued = s; line.push(s); run(); } else if (!playing) rest();
 }
 /* draw the table at rest */
-function rest() { if (shown) { paint(shown); chirp(); } }
+function rest() { if (shown) { paint(shown); chirp(); darkPlay(); } }
 async function run() {
   if (playing) return; playing = true;
   try {
@@ -306,6 +378,7 @@ async function step(prev, next) {
   if (mv.k === 'sit') { paint(next, { quiet: 1 }); actor(mv.s, 'act-in', 640); snd('boing'); await pause(620); return; }
   if (mv.k === 'left' && !facing()) { const i = prev.seats.findIndex((p, j) => p && !next.seats[j]); const v = i >= 0 && part(i, '.other .av, .who .av'); if (v && !quiet() && v.animate) { v.animate([{ transform: 'none' }, { transform: 'translateY(-14%)', offset: .3 }, { transform: 'translateY(110%)', opacity: .9 }], { duration: 460, easing: 'ease-in', fill: 'forwards' }); await pause(450); } return; }
   if (mv.k === 'deal' && next.hand !== prev.hand) {
+    if (next.str) { boom('Straddle!', 950); snd('chip'); await pause(560); }
     if (next.game !== prev.game && prev.hand) { boom(next.game === 'plo' ? 'PLO!' : 'Hold\'em!', 1100); snd('win'); await pause(800); }
     const calmState = { ...next, turn: -1, ph: 'bet', runs: null, res: null, board: [] };
     paint(calmState, { nocards: 1, quiet: 1 }); const n = E.size(next), from = (facing() ? null : who(next.btn)) || mid($('boards')), W = parseFloat(getComputedStyle($('tbl')).getPropertyValue('--x')) || 0; actor(next.btn, 'act-push', 900);
@@ -404,6 +477,8 @@ const mini = l => `<div class="cs">${l.map(c => `<div class="card up">${A.front(
 const C = t => { const r = { T: 8, J: 9, Q: 10, K: 11, A: 12 }; return t.split(' ').map(x => (r[x[0]] ?? +x[0] - 2) * 4 + 'shdc'.indexOf(x[1])); };
 const tile = (d, ic, t, b) => `<button class="tile" data-do="${d}">${A.icon(ic)}${t}${b ? `<span class="dot">${b}</span>` : ''}</button>`;
 const places4 = () => `<div class="places">${Object.entries(A.THEMES).map(([k, t]) => `<button class="place" data-do="skin:${k}" aria-pressed="${skin() === k}"><span data-scene="${k}"></span>${t.n}</button>`).join('')}</div>`;
+const LEVEL = [['Light', 'Points out your draws. The choice is all yours.'], ['Medium', 'Also says fold, check, call, bet or raise.'], ['Strong', 'Also gives the amount, the odds and the reason.']];
+const coachSet = () => `<div class="grp">${sw('coach', ui.coach, 'Coach', 'Tips only this phone can see')}${ui.coach ? `<h3>How strong a coach?</h3><div class="seg" role="group">${LEVEL.map(([n], k) => `<button data-do="clevel:${k + 1}" aria-pressed="${ui.clevel === k + 1}">${n}</button>`).join('')}</div><p>${LEVEL[ui.clevel - 1][1]}</p>${sw('cscore', ui.cscore, 'Hand strength out of 10')}` : ''}</div>`;
 const thumbs = {};
 const SHEETS = {
   /* everything that used to crowd the screen lives behind this one button */
@@ -424,7 +499,17 @@ const SHEETS = {
     return head('Add chips') + (w > 0 ? `<p>You have ${n0(w)} off the table. They land at the start of the next hand.</p><div class="seg">${[...new Set([500, 1000, 2000].filter(n => n < w).concat(w))].map(n => `<button data-do="topme:${n}">+${n0(n)}</button>`).join('')}</div>` : '<p>Nothing left in your account to add. Ask the bank.</p>');
   },
   theme() { return head('Pick a place') + places4() + `<div class="grp"><label for="f-sign"><h3>Name on the front door</h3></label><div class="row"><input class="field" id="f-sign" maxlength="24" placeholder="${esc(signText())}" value="${esc(club.config.sign || '')}" autocomplete="off"><button class="btn go" style="flex:none" data-do="sign">Save</button></div><p>Places change on both phones.</p></div>`; },
-  phone() { return head('Settings') + `<div class="grp">${sw('sound', ui.sound, 'Sound')}${sw('four', ui.four, 'Four-colour cards', 'Blue diamonds and green clubs, easier in PLO')}${sw('hide', ui.hide, 'Hide my cards until I hold them', 'For sitting side by side')}</div><p>These are for this phone only.</p>`; },
+  phone() { return head('Settings') + `<div class="grp">${sw('sound', ui.sound, 'Sound')}${sw('four', ui.four, 'Four-colour cards', 'Blue diamonds and green clubs, easier in PLO')}${sw('hide', ui.hide, 'Hide my cards until I hold them', 'For sitting side by side')}</div>${coachSet()}<p>These are for this phone only.</p>`; },
+  tricks: () => trickSheet(),
+  coach() {
+    const s = shown, f = facing(), i = s && ui.screen === 'game' ? (f ? s.turn : mySeat(s)) : -1, r = i >= 0 && s.ph === 'bet' && !s.seats[i].fold && !(f && ui.pick) ? coachOf.memo.get(s.dk.slice(0, 12) + i + '.' + s.v) : null, L = ui.clevel, pc = x => Math.round(x * 100) + '%', row = (a, b) => `<div class="fact"><span>${a}</span><b>${b}</b></div>`;
+    let h = '';
+    if (r && ui.coach && !f) {
+      if (ui.cscore) h += `<div class="meter" role="img" aria-label="${r.score} out of 10"><b>${r.score}<small>/10</small></b><div>${Array.from({ length: 10 }, (_, n) => `<i class="${n < r.score ? 'on' : ''}"></i>`).join('')}</div></div><p>Better than about ${Math.min(99, Math.round(r.pct * 100))}% of the hands you could be up against.</p>`;
+      const d = r.draw; h += '<div class="facts">' + (L > 1 && r.act ? row('Play', PLAY(r, L > 2)) : '') + (L > 2 && r.act ? row('Chance to win', pc(r.eq)) + (r.need ? row('Needed to call', pc(r.need)) : '') : '') + (d ? row('Draw', d.name) + row('Cards that help', d.outs) + (L > 1 ? row('Hits next card', pc(d.hit1)) + (d.hit2 ? row('Hits by the river', pc(d.hit2)) : '') : '') : '') + (L > 2 && s.board.length && s.st < 3 ? row('Board', ['Dry, few draws', 'Some draws', 'Wet, lots of draws'][r.tex]) : '') + '</div>' + (L > 1 && r.act ? `<p>${esc(r.why)}</p>` : '') + (d && s.game === 'plo' && d.fl && !d.nut ? '<p>Careful: in PLO a smaller flush often loses to a bigger one.</p>' : '');
+    }
+    return head('Coach') + h + coachSet();
+  },
   bank() {
     if (!isBoss()) return head('The bank') + '<p>Only the owner of this page can open the bank.</p>';
     const l = club.list(), amt = ui.bank, asks = club.asks(), opt = sel => l.map(p => `<option value="${esc(p.id)}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
@@ -485,13 +570,15 @@ function go(name) {
 }
 function dress() { const k = skin(); if (document.body.dataset.skin !== k) { document.body.dataset.skin = k; document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--edge').trim(); } if (ui.screen !== 'game') world(ui.screen); document.body.classList.toggle('four', ui.four); }
 let drawQ = 0;
-function draw() { if (drawQ) return; drawQ = 1; Promise.resolve().then(() => { drawQ = 0; if (!club) return; dress(); if (ui.screen === 'door') drawDoor(); else if (ui.screen === 'lobby') { if (club.ready && !club.players[club.me]) { be(null); return; } drawLobby(); } else if (strayed()) { exit(); toast('You left the table'); return; } else { feed(); hearFx(); } drawSheet(); }); }
+function draw() { if (drawQ) return; drawQ = 1; Promise.resolve().then(() => { drawQ = 0; if (!club) return; dress(); if (ui.screen === 'door') drawDoor(); else if (ui.screen === 'lobby') { if (club.ready && !club.players[club.me]) { be(null); return; } drawLobby(); } else if (strayed()) { exit(); toast('You left the table'); return; } else { feed(); hearFx(); hearCards(); } drawSheet(); }); }
 /* the seat is gone (left, or the bank closed the table): never leave someone staring at it */
 function strayed() { if (!club.ready || playing) return false; const s = club.table(tid()); return facing() ? !s.seats.some(Boolean) : mySeat(s) < 0; }
 function be(pid) { club.me = pid; keep.set('me', pid); ui.cash = undefined; tellRoom(); go(pid ? 'lobby' : 'door'); }
 function enter(t) { club.at = t; keep.set('at', t); tellRoom(); go('game'); club.tick(); }
 function exit() { club.at = null; keep.set('at', null); tellRoom(); go('lobby'); }
 const tellRoom = () => { if (room && club) room.presence({ pid: club.me || '', at: club.at || '' }).catch(() => {}); };
+/* turn cards over for the other phone: m has one bit per card */
+function turnOver(m) { const p = ui.pick, s = shown; ui.pick = null; if (!p || !s || s.dk !== p.k || !club.mine(tid(), p.i)) return rest(); snd('card'); const a = club.asked(tid(), 1 - p.i); if (a && !a.ok) club.answer(tid(), p.i, m); else club.show(tid(), p.i, m); rest(); }
 /* a tap only counts for the exact moment it was drawn for, so a double tap can never play twice */
 const act = (i, k, to) => { const s = club.table(tid()); if (playing || !shown || shown.v !== s.v || s.turn !== i) return; ui.raise = null; const d = part(i, '.dock'); if (d) { d.parentNode.classList.remove('sizing'); put(d, '<div class="wait"></div>'); } club.act(tid(), i, k, to).then(ok => { if (!ok && !playing) rest(); }); };
 /* the emote tray opens and closes without waiting for the table */
@@ -514,11 +601,19 @@ const DO = {
   askleave: () => { const s = club.table(tid()); if (mySeat(s) < 0) exit(); else sheet('leave'); },
   leave: el => once(el, async () => { const t = tid(); const gone = () => { const s = club.table(t); return t === club.face ? !s.seats.some(Boolean) : mySeat(s) < 0; }; try { if (facing()) await club.clear(t); else await club.leave(t, club.me); } catch (e) { await club.refresh(t); if (!gone()) throw e; } if (club.at) exit(); }),
   act: (el, k) => { snd('tick'); act(seatOf(el), k); },
-  openraise: el => { const s = club.table(tid()), i = seatOf(el), l = E.legal(s, i); if (!l || !l.canRaise) return; const first = s.st === 0 ? roundTo(s.cur * (s.cur > s.bb ? 3 : 2.5), s, l) : roundTo(s.cur + .5 * (l.pot + l.owe), s, l); ui.raise = { i, v: s.v, to: first }; ui.tray = -1; rest(); },
+  openraise: el => { const s = club.table(tid()), i = seatOf(el), l = E.legal(s, i); if (!l || !l.canRaise) return; const adv = ui.clevel > 2 && recOf(s, i), first = adv && adv.to ? Math.max(l.min, Math.min(l.max, adv.to)) : s.st === 0 ? roundTo(s.cur * (s.cur > s.bb ? 3 : 2.5), s, l) : roundTo(s.cur + .5 * (l.pot + l.owe), s, l); ui.raise = { i, v: s.v, to: first }; ui.tray = -1; rest(); },
   unraise: () => { ui.raise = null; rest(); }, size: (el, v) => { if (ui.raise) { ui.raise.to = +v; snd('tick'); rest(); } },
   nudge: (el, d) => { const r = ui.raise, s = club.table(tid()), l = r && E.legal(s, r.i); if (l) { r.to = Math.max(l.min, Math.min(l.max, r.to + d * (s.st ? s.bb : s.sb))); rest(); } },
   raise: () => { const r = ui.raise; if (r) { snd('tick'); act(r.i, 'raise', r.to); } },
-  vote: (el, n) => { snd('tick'); club.vote(tid(), seatOf(el), +n); }, show: el => club.show(tid(), seatOf(el)), 
+  vote: (el, n) => { snd('tick'); club.vote(tid(), seatOf(el), +n); }, show: el => club.show(tid(), seatOf(el)),
+  pick: el => { const i = seatOf(el), s = shown; if (!s || !s.dk) return; ui.pick = { i, k: s.dk }; ui.offer = ''; ui.raise = null; ui.tray = -1; snd('pop'); if (s.ph === 'done') club.hold(tid(), i, true); rest(); },
+  unpick: () => { const p = ui.pick; ui.pick = null; if (p && shown && shown.ph === 'done') club.hold(tid(), p.i, false); rest(); },
+  showall: () => turnOver(15), offer: el => { ui.offer = shown.dk; snd('pop'); club.hold(tid(), seatOf(el), true); rest(); }, unoffer: el => { ui.offer = ''; club.hold(tid(), seatOf(el), false); rest(); },
+  want: (el, n) => { ui.offer = ''; snd(+n ? 'chip' : 'pop'); club.want(tid(), seatOf(el), +n); rest(); }, nope: el => { snd('tick'); club.answer(tid(), seatOf(el), 0); rest(); },
+  tricks: () => { snd('pop'); sheet('tricks'); }, arm: (el, k) => { const i = mySeat(shown); if (i < 0) return; const on = !club.armed(tid(), i, k); club.arm(tid(), i, k, on); snd(on ? 'chip' : 'tick'); if (on) toast(k === 'blind' ? 'Next hand: cards face down' : 'Straddle is in for next hand'); drawSheet(true); if (!playing) rest(); },
+  dark: (el, f) => { const s = shown, i = mySeat(s); if (i < 0 || s.v !== club.table(tid()).v || s.turn === i || s.st > 2) return sheet(null); club.dark(tid(), i, +f); snd('chip'); sheet(null); if (!playing) rest(); },
+  clevel: (el, n) => { ui.clevel = +n; keep.set('clevel', +n); drawSheet(true); if (shown && !playing) rest(); },
+
   tray: el => { const i = seatOf(el); if (!shown || !shown.seats[i] || !club.mine(tid(), i)) return; ui.tray = ui.tray === i ? -1 : i; ui.raise = null; snd('pop'); paintTray(); }, emote: (el, k) => { const i = seatOf(el); ui.tray = -1; paintTray(); emote(i, k, true); }, toss: (el, k) => { const i = seatOf(el); ui.tray = -1; paintTray(); toss(i, k, true); },
   top: (el, n) => club.topUp(tid(), seatOf(el), +n), topme: (el, n) => { club.topUp(tid(), mySeat(club.table(tid())), +n); sheet(null); toast(n0(+n) + ' lands next hand'); },
   beg: el => once(el, async () => { const i = seatOf(el), pid = i >= 0 ? club.table(tid()).seats[i].pid : club.me; await club.ask(pid, 1000); }),
@@ -546,7 +641,7 @@ document.addEventListener('input', e => { const t = e.target; t._t = 1; if (t.ty
 document.addEventListener('change', e => { const t = e.target; if (t.type === 'range') { t._drag = 0; rest(); } if (t.id === 'f-from') ui.from = t.value; if (t.id === 'f-to') ui.to = t.value; if (t.id === 'f-amt') { t.blur(); drawSheet(true); } });
 /* hold your cards to look at them */
 const holds = new Map();
-document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.hand'); if (!h || !h.dataset.hide) return; holds.set(e.pointerId, h); h.classList.add('peek'); snd('card'); if (!playing) rest(); });
+document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.hand'); if (h && h.classList.contains('pick')) { const c = e.target.closest('.card'); if (c) { e.preventDefault(); wake(); turnOver(1 << [...h.children].indexOf(c)); } return; } if (h && h.dataset.blind) { e.preventDefault(); wake(); snd('card'); club.look(tid(), seatOf(h)); if (!playing) rest(); return; } if (!h || !h.dataset.hide) return; holds.set(e.pointerId, h); h.classList.add('peek'); snd('card'); if (!playing) rest(); });
 ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, e => { const h = holds.get(e.pointerId); if (!h) return; holds.delete(e.pointerId); if (![...holds.values()].includes(h)) h.classList.remove('peek'); if (!playing) rest(); }));
 document.addEventListener('contextmenu', e => { if (!/INPUT/.test(e.target.tagName)) e.preventDefault(); });
 document.addEventListener('gesturestart', e => e.preventDefault());

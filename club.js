@@ -13,7 +13,7 @@ const E = typeof require === 'function' && typeof module !== 'undefined' ? requi
 const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 const isInt = n => Number.isInteger(n);
 const NAME_MAX = 14;
-const DEFAULTS = { sb: 5, bb: 10, plo: 0, gid: '', ask: true, theme: 'pocket', start: 5000, open: false, sign: '' };
+const DEFAULTS = { sb: 5, bb: 10, plo: 0, gid: '', ask: true, theme: 'pocket', start: 5000, open: false, sign: '', b72: 0, bombEvery: 0, bombX: 5, bombG: '' };
 
 class Club {
   constructor(store, o = {}) {
@@ -181,7 +181,7 @@ class Club {
   /* Showing cards. Each player writes only their own note: which cards they turned over, what they asked for, what they answered. */
   hid(tid) { return (this.table(tid).dk || '').slice(0, 12); }
   /* which of seat i's cards are turned over this hand, one bit each */
-  faces(tid, i) { const s = this.table(tid), p = s.seats[i], k = this.hid(tid), f = p && k ? this.flag(tid, p.pid).show : null; return !f ? 0 : f === k ? 15 : f.k === k ? f.m & 15 : 0; }
+  faces(tid, i) { const s = this.table(tid), p = s.seats[i]; if (s.ph === 'done' && s.res && s.res.b72 && s.res.b72.s === i) return 15; /* a bounty has to be shown */ const k = this.hid(tid), f = p && k ? this.flag(tid, p.pid).show : null; return !f ? 0 : f === k ? 15 : f.k === k ? f.m & 15 : 0; }
   show(tid, i, m = 15, more) { const k = this.hid(tid); return this.mark(tid, this.table(tid).seats[i].pid, { show: { k, m: this.faces(tid, i) | m }, hold: '', ...more }).catch(e => this.fail(e)); }
   hold(tid, i, on) { const k = this.hid(tid); return this.mark(tid, this.table(tid).seats[i].pid, { hold: on ? k : '' }).catch(() => {}); }
   /* ask to see a card, free or for a price */
@@ -198,6 +198,8 @@ class Club {
   /* armed for the next deal: straddle or play blind */
   arm(tid, i, what, on) { const s = this.table(tid); return this.mark(tid, s.seats[i].pid, { [what]: on ? { h: s.hand + 1 } : '' }).catch(e => this.fail(e)); }
   armed(tid, i, what) { const s = this.table(tid), f = s.seats[i] && this.flag(tid, s.seats[i].pid)[what]; return !!f && f.h === s.hand + 1; }
+  /* is the next hand already known to be a bomb pot? */
+  bombNext(tid) { const n = this.config.bombEvery; return this.armed(tid, 0, 'bomb') || this.armed(tid, 1, 'bomb') || (n > 0 && (this.table(tid).hand + 1) % n === 0); }
   /* playing this hand without having looked */
   blind(tid, i) { const s = this.table(tid), f = s.seats[i] && this.flag(tid, s.seats[i].pid).blind; return !!f && f.h === s.hand && s.ph === 'bet' && !s.seats[i].fold; }
   look(tid, i) { return this.mark(tid, this.table(tid).seats[i].pid, { blind: '' }).catch(() => {}); }
@@ -266,7 +268,7 @@ class Club {
         else if (!calm) this.later('calm' + tid + v, 2000, () => this.change('tables'));
         else if (able) {
           const dealer = s.hand ? 1 - s.btn : 0, wait = s.ph === 'idle' ? 1500 : s.res.how === 'show' ? 3200 + 900 * (s.runs.length - 1) : 2400, go = () => still() && !this.pause(tid);
-          const make = c => E.apply(c, { t: 'next', gifts: this.gifts(tid), straddle: this.armed(tid, dealer, 'straddle') ? c.seats[dealer].pid : '', cfg: this.config, ask: this.config.ask, tops: [0, 1].map(i => this.pending(tid, i)).filter(Boolean) });
+          const make = c => E.apply(c, { t: 'next', gifts: this.gifts(tid), straddle: this.armed(tid, dealer, 'straddle') ? c.seats[dealer].pid : '', bomb: this.armed(tid, 0, 'bomb') || this.armed(tid, 1, 'bomb'), cfg: this.config, ask: this.config.ask, tops: [0, 1].map(i => this.pending(tid, i)).filter(Boolean) });
           if (!this.around(tid, 0) || !this.around(tid, 1)) this.later('idle' + tid + v, 1500, () => this.change('tables'));
           else if (own(dealer)) this.later('next' + tid + v, wait, () => go() && this.commit(tid, make(this.table(tid))));
           else this.later('nextx' + tid + v, wait + 5000, () => go() && this.stepIn(tid, v, make));

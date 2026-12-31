@@ -195,7 +195,11 @@ function finish(s, win) {
   s.ph = 'done'; s.turn = -1; s.res.win = win;
   s.seats.forEach((p, i) => { p.stack += win[i]; p.bet = 0; });
   s.res.pot = s.pot; s.pot = 0;
+  /* the 7-2 bounty: win the whole pot with the worst hand in poker and the other player pays extra */
+  const w = win[0] && !win[1] ? 0 : win[1] && !win[0] ? 1 : -1;
+  if (s.bt && w >= 0 && isSevenTwo(s, w)) { const n = Math.min(s.bt, s.seats[1 - w].stack); if (n > 0) { s.seats[1 - w].stack -= n; s.seats[w].stack += n; s.res.b72 = { s: w, n }; } }
 }
+function isSevenTwo(s, i) { const r = hole(s, i).map(c => c >> 2).sort((a, b) => a - b); return s.game === 'nlh' && r.length === 2 && r[0] === 0 && r[1] === 5; }
 function gather(s) {
   const [a, b] = s.seats;
   /* chips nobody matched go straight back */
@@ -270,15 +274,25 @@ function apply(old, ev) {
       const c = ev.cfg || {};
       if (whole(c.sb) && whole(c.bb) && c.bb >= c.sb) { s.sb = c.sb; s.bb = c.bb; }
       if (c.gid !== undefined && c.gid !== s.gid) { s.gid = c.gid; s.gl = Number.isInteger(c.plo) ? c.plo : 0; }
-      s.game = s.gl !== 0 ? 'plo' : 'nlh';
-      if (s.gl > 0) s.gl--;
       s.btn = s.hand === 0 ? parseInt(sha(s.seed + 'btn')[0], 16) % 2 : 1 - s.btn;
       s.hand++;
       s.seed = sha(s.seed + '|hand'); s.dk = sha(s.seed + '|deal');
+      /* A bomb pot: both put in the same amount and the hand starts on the flop. It is called by a player, comes round
+         every so many hands, or turns up at random. Nobody is ever put all in by it. */
+      const often = c.bombEvery, due = !!ev.bomb || (whole(often) && s.hand % often === 0) || (often === -1 && parseInt(s.dk.slice(-6), 16) % 8 === 0);
+      const ante = due ? Math.min((whole(c.bombX) ? c.bombX : 5) * s.bb, Math.min(s.seats[0].stack, s.seats[1].stack) - s.bb) : 0; s.bomb = ante >= s.bb ? ante : 0;
+      const set = s.bomb && ['nlh', 'plo'].includes(c.bombG) ? c.bombG : '';
+      s.game = set || (s.gl !== 0 ? 'plo' : 'nlh'); if (s.gl > 0 && !set) s.gl--;
+      s.bt = whole(c.b72) ? c.b72 * s.bb : 0;
       Object.assign(s, { ph: 'bet', board: [], st: 0, pot: 0, runs: null, res: null, from: 0, log: { h: s.hand, a: [] } });
       s.seats.forEach(p => Object.assign(p, { bet: 0, tot: 0, fold: 0, acted: 0, in: 1, say: null }));
       const a = s.seats[s.btn], b = s.seats[1 - s.btn];
       const pay = (p, n) => { const x = Math.min(n, p.stack); p.stack -= x; p.bet = x; p.tot = x; };
+      if (s.bomb) {
+        s.seats.forEach(p => { p.stack -= s.bomb; p.tot = s.bomb; }); s.pot = s.bomb * 2; s.str = 0;
+        const d = deck(s), base = size(s) * 2; s.board = [d[base], d[base + 1], d[base + 2]];
+        s.st = 1; s.cur = 0; s.mr = s.bb; s.turn = 1 - s.btn; s.mv = { k: 'deal' }; return s;
+      }
       /* a straddle: the dealer puts in two big blinds unseen, the other player goes first and the dealer goes last */
       s.str = ev.straddle && ev.straddle === a.pid && a.stack > s.bb * 2 && b.stack > s.bb * 2 ? 1 : 0;
       pay(a, s.str ? s.bb * 2 : s.sb); pay(b, s.bb);
@@ -315,7 +329,7 @@ function apply(old, ev) {
     }
     case 'leave': {
       if (!me || (ev.sid && ev.sid !== me.sid)) return null;
-      let won = null; treat(s, ev.gifts);
+      let won = null; treat(s, ev.gifts); if (s.ph === 'bet') s.bt = 0; /* walking away costs the pot, not a bounty too */
       if (s.ph === 'rit') runOut(s, 1);
       else if (s.ph === 'bet') { foldOut(s, i); won = { s: 1 - i, n: s.res.pot }; }
       s.outs = s.outs.concat({ sid: me.sid, pid: me.pid, amt: me.stack, buy: me.buy }).slice(-12);

@@ -165,6 +165,7 @@ function preflop(v, o, odds) {
   if (!raises && v.owe) {
     if (!plo && deep <= 10) return p > .42 && v.canRaise ? say('raise', v.max, 'Short stack. Shove good hands, fold the rest.') : v.canRaise ? say('fold', 0, 'Short stack and weak cards. Wait for better.') : say(odds, 0, 'Getting a good price.');
     if (p > (plo ? .2 : .25) && v.canRaise) return say('raise', 3 * v.cur, p > .8 ? 'Strong start. Build the pot.' : v.button ? 'You act last after the flop, so play most hands.' : 'Good enough to raise over the straddle.');
+    if (v.b72 >= 5 && !plo && v.hole.map(c => c >> 2).sort((a, b) => a - b).join() === '0,5' && v.canRaise && v.button) return say('raise', 3 * v.cur, 'Worst hand in poker, but the 7-2 bounty makes a bluff worth it.');
     return say('fold', 0, 'One of the weakest starts. Let it go.');
   }
   if (!raises) return p > (plo ? .7 : .62) && v.canRaise ? say('raise', 4 * v.cur, 'They only called. Raise your good hands.') : say('check', 0, 'See the flop for free.');
@@ -188,7 +189,7 @@ function why(v, o, act, outs, tex, river, ip) {
 /* the only door between the table and the coach. The shuffle and the other hand never go through it. */
 function view(s, i, E) {
   const me = s.seats[i], op = s.seats[1 - i], l = E.legal(s, i), bet = s.ph === 'bet';
-  return { game: s.game, st: s.st, board: s.board.slice(), hole: E.hole(s, i), turn: !!l, me: i, button: s.btn === i, bb: s.bb, sb: s.sb, cur: s.cur, mine: me.bet, his: op ? op.bet : 0, stack: me.stack, other: op ? op.stack : 0,
+  return { game: s.game, st: s.st, board: s.board.slice(), hole: E.hole(s, i), turn: !!l, me: i, button: s.btn === i, bb: s.bb, sb: s.sb, b72: s.bt ? s.bt / s.bb : 0, cur: s.cur, mine: me.bet, his: op ? op.bet : 0, stack: me.stack, other: op ? op.stack : 0,
     deep: op ? Math.min(me.stack + me.bet, op.stack + op.bet) / s.bb : 0, log: bet && s.log && s.log.h === s.hand ? s.log.a : [], ...(l || {}) };
 }
 const Coach = { view, rate, strength, pre, kind, shape, draws, texture, deal, weigh, read };

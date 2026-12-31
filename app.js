@@ -5,7 +5,12 @@ const E = window.Engine, A = window.Art, Club = window.Club, Scene = window.Scen
 const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
 const n0 = n => Number(n || 0).toLocaleString('en-US');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const MAIN = 'main';
+const MAIN = 'main', DUOS = [MAIN, 'main-2', 'main-3', 'main-4', 'main-5', 'main-6'], isDuo = t => DUOS.includes(t);
+/* who is where: the tables you hold a seat at, the ones with someone waiting for a partner, and the first empty one */
+function tables() {
+  const at = t => club.table(t).seats, me = p => p && p.pid === club.me, other = t => at(t).find(p => p && !me(p));
+  return { mine: DUOS.filter(t => at(t).some(me)).map(t => ({ t, o: other(t) })), waits: DUOS.filter(t => !at(t).some(me) && at(t).filter(Boolean).length === 1).map(t => ({ t, o: other(t) })), free: DUOS.find(t => !at(t).some(Boolean)) || '' };
+}
 
 /* ---------- small things this phone remembers ---------- */
 const keep = {
@@ -162,7 +167,7 @@ function paint(s, o = {}) {
   if (ui.screen !== 'game') return;
   frame(s); const f = facing(), [near, far] = places(s), od = odds(s);
   const left = club.ploLeft(tid()), soon = club.config.gid !== s.gid && (club.config.plo !== 0) !== (s.game === 'plo');
-  put($('gamepill'), (s.game === 'plo' ? 'PLO' : 'Hold\'em') + ' ' + n0(s.sb) + '/' + n0(s.bb) + (soon ? `<i>${club.config.plo ? 'PLO' : 'Hold\'em'} next</i>` : left > 0 ? `<i>${left} more</i>` : ''));
+  put($('gamepill'), (s.game === 'plo' ? 'PLO' : 'Hold\'em') + ' ' + n0(s.sb) + '/' + n0(s.bb) + (soon ? `<i>${club.config.plo ? 'PLO' : 'Hold\'em'} next</i>` : left > 0 ? `<i>${left} more</i>` : '') + (['bet', 'rit', 'done'].includes(s.ph) && s.seats[0] && s.seats[1] && club.bombNext(tid()) ? '<i>Bomb next</i>' : ''));
   put($('b-tune'), A.icon('menu') + (isBoss() && club.asks().length ? `<span class="dot">${club.asks().length}</span>` : ''));
   const hot = s.ph === 'done' && s.runs && s.runs.length === 1 && (!reveal || reveal.run === 'all') ? new Set((s.runs[0].w === 2 ? [0, 1] : [s.runs[0].w]).flatMap(i => E.bestFive(E.hole(s, i), s.runs[0].b, s.game))) : null;
   for (const i of [near, far]) {
@@ -213,7 +218,9 @@ function story(s, o) {
   const f = facing(), me = f ? -1 : mySeat(s);
   if (s.ph === 'done' && s.res && !o.hold) {
     const w = s.res.win, t = s.res;
-    if (t.how === 'fold') { const i = 1 - t.by; return (i === me ? 'You take ' : nameOf(s, i) + ' takes ') + n0(t.pot); }
+    const extra = t.b72 ? `, plus ${n0(t.b72.n)} for the 7-2` : '';
+    if (t.how === 'fold') { const i = 1 - t.by; return (i === me ? 'You take ' : nameOf(s, i) + ' takes ') + n0(t.pot) + extra; }
+    if (extra) return (t.b72.s === me ? 'You win ' : nameOf(s, t.b72.s) + ' wins ') + n0(w[t.b72.s]) + extra;
     if (w[0] === w[1]) return 'Split pot, ' + n0(w[0]) + ' each';
     const i = w[0] > w[1] ? 0 : 1, one = s.runs.length === 1;
     return (i === me ? 'You win ' : nameOf(s, i) + ' wins ') + n0(w[i]) + (one ? ' with ' + (/^(Pair|Straight|Flush|Full|Royal)/.test(s.runs[0].n[i]) ? 'a ' : '') + s.runs[0].n[i][0].toLowerCase() + s.runs[0].n[i].slice(1) : w[1 - i] ? ', ' + n0(w[1 - i]) + ' goes back' : (i === me ? ' and sweep every board' : ' and sweeps every board'));
@@ -257,7 +264,8 @@ const heardShow = {};
 function hearCards() {
   if (!shown || facing() || !club.at) return; const T = tid(), s = club.table(T), k = s.dk;
   s.seats.forEach((p, i) => { if (!p || club.mine(T, i)) return; const m = faceUp(s, i), a = club.asked(T, i), was = heardShow[p.pid] || {}; const now = { k, m, a: a ? a.id : '' }; heardShow[p.pid] = now; if (!was.k) return;
-    const bl = club.blind(T, i), dk = club.darkAt(T, i), kd = dk ? dk.st + ':' + dk.f : ''; Object.assign(now, { bl, kd, str: club.armed(T, i, 'straddle') ? s.hand : 0 });
+    const bl = club.blind(T, i), dk = club.darkAt(T, i), kd = dk ? dk.st + ':' + dk.f : ''; Object.assign(now, { bl, kd, str: club.armed(T, i, 'straddle') ? s.hand : 0, bomb: club.armed(T, i, 'bomb') ? s.hand : 0 });
+    if (now.bomb && was.bomb !== now.bomb) { snd('allin'); toast(club.name(p.pid) + ' called a bomb pot. Next hand!'); }
     if (kd && was.kd !== kd) { snd('pop'); toast(`${club.name(p.pid)} ${DARK[dk.f]} in the dark`); } if (was.bl && !bl && was.k === k && s.ph === 'bet' && !p.fold) toast(club.name(p.pid) + ' peeked');
     if (m && (was.k !== k || (m & ~was.m))) { snd('card'); if (s.ph === 'bet') toast(club.name(p.pid) + ' showed you a card'); actor(i, 'act-push', 460); } if (a && !a.ok && was.a !== a.id) { snd('turn'); actor(i, 'act-tap', 440); } });
 }
@@ -276,7 +284,7 @@ function trickSheet() {
   const s = shown, i = s ? mySeat(s) : -1; if (i < 0) return head('Tricks'); const T = tid(), deal = s.btn !== i, d = club.darkAt(T, i), can = s.ph === 'bet' && s.st < 3 && s.btn !== i && s.turn !== i && !s.seats[i].fold && s.seats[i].stack > 0 && s.seats[1 - i].stack > 0 && !d;
   const why = d ? `Locked in: you ${{ 0: 'check', .5: 'bet half the pot', 1: 'bet the pot' }[d.f]} in the dark.` : s.st > 2 ? 'No more cards to come this hand.' : s.btn === i ? 'You act last this hand, so this one is for the other player.' : 'Ready once you\'ve acted and it\'s their turn.';
   const row = (k, on, off, t, x) => `<button class="sw" role="switch" aria-checked="${on}" data-do="arm:${k}" ${off ? 'disabled' : ''}><span>${t}<small>${x}</small></span><i></i></button>`;
-  return head('Tricks') + `<div class="grp"><h3>Next hand</h3>${row('straddle', club.armed(T, i, 'straddle'), !deal, 'Straddle for ' + n0(club.config.bb * 2), deal ? 'Put it in before you see a card, and act last' : 'Only when you deal. Yours the hand after next')}${row('blind', club.armed(T, i, 'blind'), false, 'Play blind', 'Your cards stay face down until you tap them')}</div>
+  return head('Tricks') + `<div class="grp"><h3>Next hand</h3>${row('straddle', club.armed(T, i, 'straddle'), !deal, 'Straddle for ' + n0(club.config.bb * 2), deal ? 'Put it in before you see a card, and act last' : 'Only when you deal. Yours the hand after next')}${row('blind', club.armed(T, i, 'blind'), false, 'Play blind', 'Your cards stay face down until you tap them')}${row('bomb', club.armed(T, i, 'bomb'), !club.armed(T, i, 'bomb') && club.bombNext(T), 'Bomb pot, ' + n0(club.config.bombX * club.config.bb) + ' each', !club.armed(T, i, 'bomb') && club.bombNext(T) ? 'Already coming next hand' : 'You both put it in and go straight to the flop')}</div>
     <div class="grp"><h3>Bet the next card in the dark</h3>${can ? `<div class="seg" role="group">${[[0, 'Check'], [.5, '½ pot'], [1, 'Pot']].map(([f, t]) => `<button data-do="dark:${f}">${t}</button>`).join('')}</div><p>No take-backs. It plays itself when the card lands.</p>` : `<p>${why}</p>`}</div>`;
 }
 
@@ -378,6 +386,7 @@ async function step(prev, next) {
   if (mv.k === 'sit') { paint(next, { quiet: 1 }); actor(mv.s, 'act-in', 640); snd('boing'); await pause(620); return; }
   if (mv.k === 'left' && !facing()) { const i = prev.seats.findIndex((p, j) => p && !next.seats[j]); const v = i >= 0 && part(i, '.other .av, .who .av'); if (v && !quiet() && v.animate) { v.animate([{ transform: 'none' }, { transform: 'translateY(-14%)', offset: .3 }, { transform: 'translateY(110%)', opacity: .9 }], { duration: 460, easing: 'ease-in', fill: 'forwards' }); await pause(450); } return; }
   if (mv.k === 'deal' && next.hand !== prev.hand) {
+    if (next.bomb) { boom('Bomb pot!', 1300); snd('allin'); quake(); await pause(700); [0, 1].forEach(i => chips(who(i), pots(), next.bomb)); await pause(420); }
     if (next.str) { boom('Straddle!', 950); snd('chip'); await pause(560); }
     if (next.game !== prev.game && prev.hand) { boom(next.game === 'plo' ? 'PLO!' : 'Hold\'em!', 1100); snd('win'); await pause(800); }
     const calmState = { ...next, turn: -1, ph: 'bet', runs: null, res: null, board: [] };
@@ -385,6 +394,7 @@ async function step(prev, next) {
     /* the dealer flicks the cards out, one each */
     for (let k = 0; k < n; k++) for (const i of [1 - next.btn, next.btn]) { const h = hand(i), self = seatBox(i).classList.contains('self'), size = self ? 62 : 42, wait = (k * 2 + (i === next.btn ? 1 : 0)) * 105; if (h) fly(`<div class="card">${back()}</div>`, from, { x: h.x + (k - (n - 1) / 2) * size * .6, y: h.y - (h.h ? 0 : self ? 40 : 0) }, { size, tall: 1.4, ms: 330, wait, k0: .7, r0: -30, r1: 356, lift: 34 }); setTimeout(() => snd('card'), wait + 200); }
     await pause(n * 210 + 210); paint(calmState, { deal: 1, quiet: 1 }); if (!facing()) await pause(180);
+    if (next.bomb) { await pause(260); paint({ ...next, turn: -1 }, { drop: 1, quiet: 1 }); for (let i = 0; i < 3; i++) setTimeout(() => snd('card'), 90 + i * 130); await pause(750); }
     if (next.ph === 'bet') return;
     prev = calmState;
   }
@@ -425,6 +435,7 @@ async function step(prev, next) {
     const w = next.res.win, me = facing() ? -1 : mySeat(next), top = w[0] === w[1] ? -1 : w[0] > w[1] ? 0 : 1, big = top >= 0 && bigPot(next);
     w.forEach((n, i) => n && chips(pots(), who(i), n)); await pause(460); reveal = null; paint(next, { quiet: 1 });
     if (big) { const p = who(top), b = part(top, '.who'); p && confetti(p); if (b && !quiet()) { const y = document.createElement('div'); y.className = 'rays'; b.prepend(y); setTimeout(() => y.remove(), 3000); } }
+    const bt = next.res.b72; if (bt) { await pause(260); boom('7-2!', 1500); snd('win'); chips(who(1 - bt.s), who(bt.s), bt.n); const p = who(bt.s); if (p) confetti(p); await pause(700); }
     snd(me < 0 || top === me ? 'win' : top < 0 ? 'chip' : 'lose'); await pause(500);
   }
 }
@@ -458,16 +469,16 @@ function drawDoor() {
 }
 function bringList() { const w = club.wallet(club.me); return [500, 1000, 2000].filter(n => n < w).concat(w > 0 ? [w] : []); }
 function drawLobby() {
-  const p = player(club.me), w = club.wallet(club.me), on = club.onTable(club.me), main = club.table(MAIN), sat = main.seats.filter(q => q && q.pid !== club.me), wait = isBoss() ? club.asks().length : 0, list = bringList();
+  const p = player(club.me), w = club.wallet(club.me), on = club.onTable(club.me), tb = tables(), wait = isBoss() ? club.asks().length : 0, list = bringList();
   if (!list.includes(ui.bring)) ui.bring = list.includes(1000) ? 1000 : list[list.length - 1] || 0;
-  const mine = main.seats.some(q => q && q.pid === club.me), face = club.table(club.face).seats.some(Boolean), asked = club.live['ask~' + club.me], pal = club.list().find(q => q.id !== club.me);
+  const mine = tb.mine.length > 0, first = tb.mine[0] || tb.waits[0], face = club.table(club.face).seats.some(Boolean), asked = club.live['ask~' + club.me], pal = club.list().find(q => q.id !== club.me);
   put($('lobin'), `<div class="me"><h2>${esc(p.name)}</h2><div>${A.chip('#ffc23c')}<span>${n0(w)}</span></div>${on ? `<small>${n0(on)} on a table</small>` : ''}</div>
   <button class="rnd" data-do="sheet:menu" aria-label="Menu">${A.icon('menu')}${wait ? `<span class="dot">${wait}</span>` : ''}</button>
   <div class="crowd">${A.face(p.av, 'happy', 'full')}${pal ? A.face(pal.av, 'ok', 'full') : ''}</div>
   <div class="foot">${w < 1 && !mine && !face ? `<p class="brings">${asked ? 'You asked the bank. Chips will show up here.' : 'You are out of chips.'}</p>${asked ? '' : '<button class="btn go" data-do="beg">Ask the bank for 1,000</button>'}` : `
-    <button class="btn go" data-do="sit" ${shared && (mine || sat.length < 2) ? '' : 'disabled'}>${mine ? 'Back to your seat' : sat.length === 1 ? 'Sit down with ' + esc(player(sat[0].pid).name) : sat.length === 2 ? 'Both seats are taken' : 'Play on two phones'}</button>
+    <button class="btn go" data-do="${tb.mine.length > 1 ? 'sheet:tables' : 'sit:' + (first ? first.t : tb.free)}" ${shared && (first || tb.free) ? '' : 'disabled'}>${tb.mine.length > 1 ? 'Back to a table' : mine ? 'Back to your seat' : first ? 'Sit down with ' + esc(player(first.o.pid).name) : tb.free ? 'Play on two phones' : 'Every table is full'}</button>
     <button class="btn" data-do="${face ? 'reface' : 'sheet:across'}">${face ? 'Back to the one-phone game' : 'Share this phone'}</button>
-    ${w > 0 && !mine ? `<button class="brings" data-do="bring">Bringing ${ui.bring === w && w > 500 ? 'all ' : ''}${n0(ui.bring)} chips ${A.icon('swap')}</button>` : ''}`}</div>`);
+    ${w > 0 && !mine ? `<button class="brings" data-do="bring">Bringing ${ui.bring === w && w > 500 ? 'all ' : ''}${n0(ui.bring)} chips ${A.icon('swap')}</button>` : mine && shared ? `<button class="brings" data-do="sheet:tables">${A.icon('users')} Play someone else</button>` : ''}`}</div>`);
 }
 
 /* ---------- sheets ---------- */
@@ -479,12 +490,13 @@ const tile = (d, ic, t, b) => `<button class="tile" data-do="${d}">${A.icon(ic)}
 const places4 = () => `<div class="places">${Object.entries(A.THEMES).map(([k, t]) => `<button class="place" data-do="skin:${k}" aria-pressed="${skin() === k}"><span data-scene="${k}"></span>${t.n}</button>`).join('')}</div>`;
 const LEVEL = [['Light', 'Points out your draws. The choice is all yours.'], ['Medium', 'Also says fold, check, call, bet or raise.'], ['Strong', 'Also gives the amount, the odds and the reason.']];
 const coachSet = () => `<div class="grp">${sw('coach', ui.coach, 'Coach', 'Tips only this phone can see')}${ui.coach ? `<h3>How strong a coach?</h3><div class="seg" role="group">${LEVEL.map(([n], k) => `<button data-do="clevel:${k + 1}" aria-pressed="${ui.clevel === k + 1}">${n}</button>`).join('')}</div><p>${LEVEL[ui.clevel - 1][1]}</p>${sw('cscore', ui.cscore, 'Hand strength out of 10')}` : ''}</div>`;
+const pickRow = (k, l) => `<div class="seg" role="group">${l.map(([v, t]) => `<button data-do="conf:${k}:${v}" aria-pressed="${club.config[k] === v}">${t}</button>`).join('')}</div>`;
 const thumbs = {};
 const SHEETS = {
   /* everything that used to crowd the screen lives behind this one button */
   menu() {
     const at = ui.screen === 'game', wait = club.asks().length, bank = isBoss() ? tile('sheet:bank', 'bank', 'Bank', wait) : '';
-    return head('Menu') + `<div class="menu">${at ? tile('sheet:game', 'cards', 'Game') + (mySeat(club.table(tid())) >= 0 ? tile('sheet:add', 'chips', 'Add chips') : '') : tile('look', 'smile', 'My look')}${tile('sheet:theme', 'sun', 'Place')}${bank}${tile('sheet:ranks', 'list', 'What wins')}${at ? tile('sheet:past', 'swap', 'Last hands') : ''}${tile('sheet:phone', 'sound', 'Settings')}${at ? tile('askleave', 'leave', 'Leave') : (shared ? (invite ? tile('invite', 'share', 'Invite') : `<claude-share hidden><button class="tile">${A.icon('share')}Invite</button></claude-share>`) : '') + tile('door', 'swap', 'Switch player')}</div>`;
+    return head('Menu') + `<div class="menu">${at ? tile('sheet:game', 'cards', 'Game') + (mySeat(club.table(tid())) >= 0 ? tile('sheet:add', 'chips', 'Add chips') : '') : tile('look', 'smile', 'My look')}${tile('sheet:theme', 'sun', 'Place')}${bank}${tile('sheet:ranks', 'list', 'What wins')}${at ? tile('sheet:past', 'swap', 'Last hands') : ''}${tile('sheet:phone', 'sound', 'Settings')}${at ? tile('askleave', 'leave', 'Leave') : (shared ? (invite ? tile('invite', 'share', 'Invite') : `<claude-share hidden><button class="tile">${A.icon('share')}Invite</button></claude-share>`) : '') + (shared ? tile('sheet:tables', 'users', 'Other people') : '') + tile('door', 'swap', 'Switch player')}</div>`;
   },
   game() {
     const c = club.config, plo = c.plo !== 0, left = club.ploLeft(tid() || MAIN), stakes = [[1, 2], [2, 5], [5, 10], [10, 20], [25, 50], [50, 100]];
@@ -492,7 +504,20 @@ const SHEETS = {
       <p>${left === -1 ? 'PLO stays on until someone switches back.' : left > 0 ? `${left} PLO hand${left === 1 ? '' : 's'} to go, then Hold'em.` : 'Playing Hold\'em.'} Changes start next hand. The game never stops.</p></div>
       <div class="grp"><h3>PLO for how many hands?</h3><div class="seg" role="group">${[1, 3, 5, 10].map(n => `<button data-do="game:${n}" aria-pressed="${plo && left !== 0 && c.plo === n}">${n}</button>`).join('')}<button data-do="game:-1" aria-pressed="${c.plo === -1}">Until I switch</button></div>
       <div class="step"><button class="rnd" data-do="plon:-1" aria-label="Fewer hands">${A.icon('minus')}</button><b>${ui.plo > 0 ? ui.plo : 1} hand${ui.plo === 1 ? '' : 's'}</b><button class="rnd" data-do="plon:1" aria-label="More hands">${A.icon('plus')}</button><button class="btn go" style="min-height:48px;font-size:17px" data-do="game:${ui.plo > 0 ? ui.plo : 1}">Start</button></div></div>
-      <div class="grp"><h3>Blinds</h3><div class="seg" role="group">${stakes.map(([a, b]) => `<button data-do="stakes:${a}:${b}" aria-pressed="${c.sb === a && c.bb === b}">${a}/${b}</button>`).join('')}</div></div>${sw('ask', c.ask, 'Run it up to 4 times', 'Asks you both when everyone is all in')}`;
+      <div class="grp"><h3>Blinds</h3><div class="seg" role="group">${stakes.map(([a, b]) => `<button data-do="stakes:${a}:${b}" aria-pressed="${c.sb === a && c.bb === b}">${a}/${b}</button>`).join('')}</div></div>${sw('ask', c.ask, 'Run it up to 4 times', 'Asks you both when everyone is all in')}
+      <div class="grp"><h3>Bomb pots</h3><p>You both put in the same amount, skip the first round of betting and start on the flop.</p>
+        <h3>Every how many hands?</h3>${pickRow('bombEvery', [[0, 'Off'], [3, '3'], [5, '5'], [10, '10'], [-1, 'Surprise']])}
+        <h3>How much each?</h3>${pickRow('bombX', [2, 5, 10, 20].map(k => [k, n0(k * c.bb)]))}
+        <h3>Which game?</h3>${pickRow('bombG', [['', 'Same as now'], ['nlh', 'Hold\'em'], ['plo', 'PLO']])}
+        <p>${c.bombEvery === -1 ? 'About one hand in eight, with no warning. ' : ''}To call just one, use Tricks at the table.</p></div>
+      <div class="grp"><h3>7-2 bounty</h3>${pickRow('b72', [[0, 'Off'], ...[2, 5, 10, 20].map(k => [k, n0(k * c.bb)])])}<p>Win a Hold'em pot with 7-2, the worst hand in poker, and the other player pays you this on top. Your cards get shown.</p></div>`;
+  },
+  /* other people to play with */
+  tables() {
+    const t = tables(), full = DUOS.filter(x => club.table(x).seats.every(p => p && p.pid !== club.me)), nm = o => esc(player(o.pid).name), line = (o, a, b, d, go) => `<div class="acct">${o ? A.face(player(o.pid).av, 'ok') : ''}<div class="inf"><b>${a}</b><span>${b}</span></div><button class="btn ${go ? 'go' : ''}" data-do="${d}">${go || 'Go back'}</button></div>`;
+    return head('Play with someone else') + (invite ? '<div class="grp"><p>1. Send them your invite link.<br>2. They tap New player and type a name.<br>3. One of you starts a table and the other sits down.</p><button class="btn go" data-do="invite">Send the invite link</button></div>' : '')
+      + `<div class="grp"><h3>Tables</h3>${t.mine.map(x => line(x.o, x.o ? 'You and ' + nm(x.o) : 'Your table', x.o ? 'Your seat is saved' : 'Waiting for someone to sit down', 'sit:' + x.t)).join('')}${t.waits.map(x => line(x.o, nm(x.o), 'Waiting for a partner', 'sit:' + x.t, 'Sit down')).join('')}${full.map(x => { const p = club.table(x).seats; return `<div class="acct"><div class="inf"><b>${nm(p[0])} and ${nm(p[1])}</b><span>Playing each other</span></div></div>`; }).join('')}
+      ${t.free && !t.mine.some(x => !x.o) && club.wallet(club.me) > 0 ? `<button class="btn" data-do="sit:${t.free}">Start a new table with ${n0(Math.min(ui.bring, club.wallet(club.me)))}</button>` : ''}</div><p>Everyone's chips stay on their own name, whichever table they play at. PLO, blinds and bomb pots are set for every table at once.</p>`;
   },
   add() {
     const i = tid() ? mySeat(club.table(tid())) : -1, w = i >= 0 ? club.wallet(club.me) : 0;
@@ -519,7 +544,7 @@ const SHEETS = {
     `<div class="grp"><h3>Amount</h3><input class="field" id="f-amt" type="number" inputmode="numeric" min="1" max="100000000" value="${amt}" aria-label="Amount"><div class="seg">${[100, 500, 1000, 5000, 25000].map(n => `<button data-do="amt:${n}" aria-pressed="${amt === n}">${n0(n)}</button>`).join('')}</div></div>
     <div class="grp"><h3>Players</h3><p>Tap plus to give that amount, minus to take it.</p>${l.map(p => { const t = club.onTable(p.id), here = club.here && club.here(p.id); return `<div class="acct">${A.face(p.av, 'ok')}<div class="inf"><b>${here ? '<i class="on" title="Online"></i> ' : ''}${esc(p.name)}</b><span>${n0(club.wallet(p.id))}${t ? ' and ' + n0(t) + ' on a table' : ''}</span></div><button class="rnd gh" data-do="edit:${esc(p.id)}" aria-label="Edit ${esc(p.name)}">${A.icon('edit')}</button><button class="rnd" data-do="give:${esc(p.id)}:-1" aria-label="Take from ${esc(p.name)}">${A.icon('minus')}</button><button class="rnd" data-do="give:${esc(p.id)}:1" aria-label="Give to ${esc(p.name)}">${A.icon('plus')}</button></div>`; }).join('') || '<p>No players yet.</p>'}</div>
     ${l.length > 1 ? `<div class="grp"><h3>Move chips between players</h3><div class="row"><select class="field" id="f-from" aria-label="From">${opt(ui.from)}</select><span>to</span><select class="field" id="f-to" aria-label="To">${opt(ui.to)}</select></div><button class="btn go" data-do="send">Move ${n0(amt)}</button></div>` : ''}
-    ${tabs.length ? `<div class="grp"><h3>Open tables</h3>${tabs.map(t => { const s = club.tables[t]; return `<div class="acct"><div class="inf"><b>${t === MAIN ? 'Two phones' : 'Face to face'}</b><span>${s.seats.filter(Boolean).map(p => esc(club.name(p.pid)) + ' ' + n0(p.stack + (['bet', 'rit'].includes(s.ph) ? p.tot : 0))).join(', ')}</span></div><button class="btn dim" data-do="shut:${esc(t)}">Close</button></div>`; }).join('')}<p>Closing cancels an unfinished hand and sends everyone's chips home.</p></div>` : ''}
+    ${tabs.length ? `<div class="grp"><h3>Open tables</h3>${tabs.map(t => { const s = club.tables[t]; return `<div class="acct"><div class="inf"><b>${isDuo(t) ? 'Two phones' : 'Face to face'}</b><span>${s.seats.filter(Boolean).map(p => esc(club.name(p.pid)) + ' ' + n0(p.stack + (['bet', 'rit'].includes(s.ph) ? p.tot : 0))).join(', ')}</span></div><button class="btn dim" data-do="shut:${esc(t)}">Close</button></div>`; }).join('')}<p>Closing cancels an unfinished hand and sends everyone's chips home.</p></div>` : ''}
     <div class="grp"><h3>New players start with</h3><div class="seg">${[1000, 5000, 10000, 50000].map(n => `<button data-do="start:${n}" aria-pressed="${club.config.start === n}">${n0(n)}</button>`).join('')}</div>${sw('open', club.config.open, 'Let everyone open the bank')}</div>
     <div class="grp"><h3>Latest</h3><div class="log">${club.history().slice(0, 14).map(m => { const nm = esc(club.name(m.pid)), o = m.p ? esc(club.name(m.p)) : ''; return m.w === 'got' ? '' : `<div><span>${m.w === 'start' ? nm + ' joined with ' + n0(m.a) : m.w === 'sent' ? n0(-m.a) + ' from ' + nm + ' to ' + o : m.a > 0 ? 'Gave ' + nm + ' ' + n0(m.a) : 'Took ' + n0(-m.a) + ' from ' + nm}</span><span>${new Date(m.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>`; }).join('')}</div></div>`;
   },
@@ -596,7 +621,8 @@ const DO = {
   extra: (el, k) => { const f = $('f-name'); if (f) ui.draft.name = f.value; const a = ui.draft.av, x = new Set(a.x || []), off = { glasses: 'shades', shades: 'glasses', beard: 'stubble', stubble: 'beard', cap: 'bow', bow: 'cap' }; if (x.has(k)) x.delete(k); else { x.add(k); x.delete(off[k]); } a.x = [...x]; $('sheet')._h = ''; drawSheet(true); },
   savelook: el => once(el, async () => { const d = ui.draft; if (d.id) { await club.setLook(d.id, d.av); sheet(null); return; } const f = $('f-name'); const nm = Club.clean(f.value); if (!nm) { f.focus(); throw { code: 'name', message: 'Type a name first' }; } if (club.find(nm)) throw { code: 'name', message: 'That name is taken. Pick it from the list or type another.' }; const id = await club.create(nm, d.av); if (d.next === 'face') await sitFace(id); else be(id); }),
   bring: () => { const l = bringList(); ui.bring = l[(l.indexOf(ui.bring) + 1) % l.length] || 0; snd('chip'); keep.set('bring', ui.bring); draw(); },
-  sit: el => once(el, async () => { const s = club.table(MAIN); if (!s.seats.some(p => p && p.pid === club.me)) await club.sit(MAIN, club.me, Math.min(ui.bring, club.wallet(club.me))); enter(MAIN); }),
+  sit: (el, t) => once(el, async () => { if (!isDuo(t)) return; if (!club.table(t).seats.some(p => p && p.pid === club.me)) await club.sit(t, club.me, Math.min(ui.bring, club.wallet(club.me))); sheet(null); enter(t); }),
+  conf: (el, k, v) => { if (!['b72', 'bombEvery', 'bombX', 'bombG'].includes(k)) return; club.setConfig({ [k]: k === 'bombG' ? v || '' : +v }).catch(oops); snd('tick'); drawSheet(true); if (shown && !playing) rest(); },
   face: (el, id) => once(el, () => sitFace(id)), reface: () => { const s = club.table(club.face); if (!s.seats.some(p => p && p.pid === club.me)) { const p = s.seats.find(Boolean); club.me = p.pid; keep.set('me', p.pid); } enter(club.face); },
   askleave: () => { const s = club.table(tid()); if (mySeat(s) < 0) exit(); else sheet('leave'); },
   leave: el => once(el, async () => { const t = tid(); const gone = () => { const s = club.table(t); return t === club.face ? !s.seats.some(Boolean) : mySeat(s) < 0; }; try { if (facing()) await club.clear(t); else await club.leave(t, club.me); } catch (e) { await club.refresh(t); if (!gone()) throw e; } if (club.at) exit(); }),
@@ -610,7 +636,7 @@ const DO = {
   unpick: () => { const p = ui.pick; ui.pick = null; if (p && shown && shown.ph === 'done') club.hold(tid(), p.i, false); rest(); },
   showall: () => turnOver(15), offer: el => { ui.offer = shown.dk; snd('pop'); club.hold(tid(), seatOf(el), true); rest(); }, unoffer: el => { ui.offer = ''; club.hold(tid(), seatOf(el), false); rest(); },
   want: (el, n) => { ui.offer = ''; snd(+n ? 'chip' : 'pop'); club.want(tid(), seatOf(el), +n); rest(); }, nope: el => { snd('tick'); club.answer(tid(), seatOf(el), 0); rest(); },
-  tricks: () => { snd('pop'); sheet('tricks'); }, arm: (el, k) => { const i = mySeat(shown); if (i < 0) return; const on = !club.armed(tid(), i, k); club.arm(tid(), i, k, on); snd(on ? 'chip' : 'tick'); if (on) toast(k === 'blind' ? 'Next hand: cards face down' : 'Straddle is in for next hand'); drawSheet(true); if (!playing) rest(); },
+  tricks: () => { snd('pop'); sheet('tricks'); }, arm: (el, k) => { const i = mySeat(shown); if (i < 0) return; const on = !club.armed(tid(), i, k); club.arm(tid(), i, k, on); snd(on ? 'chip' : 'tick'); if (on) toast({ blind: 'Next hand: cards face down', straddle: 'Straddle is in for next hand', bomb: 'Bomb pot next hand' }[k]); drawSheet(true); if (!playing) rest(); },
   dark: (el, f) => { const s = shown, i = mySeat(s); if (i < 0 || s.v !== club.table(tid()).v || s.turn === i || s.st > 2) return sheet(null); club.dark(tid(), i, +f); snd('chip'); sheet(null); if (!playing) rest(); },
   clevel: (el, n) => { ui.clevel = +n; keep.set('clevel', +n); drawSheet(true); if (shown && !playing) rest(); },
 
@@ -650,12 +676,12 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 function begin(store, o) {
   shared = !!store.shared; const dev = keep.get('dev', null) || Club.uid(); keep.set('dev', dev);
   club = new Club(store, { dev, boss: o.boss, onFail: oops, onError: oops, onChange: what => { if (what === 'players') payday(); if (!settled && club.ready) { settled = true; clearTimeout(slow); resume(); } draw(); },
-    push: (id, s) => { if (room && id === MAIN) { const m = { id, s }; if (new Blob([JSON.stringify(m)]).size < 3900) room.emit('s', m).catch(() => {}); } } });
+    push: (id, s) => { if (room && isDuo(id)) { const m = { id, s }; if (new Blob([JSON.stringify(m)]).size < 3900) room.emit('s', m).catch(() => {}); } } });
   let settled = false; const slow = setTimeout(() => { if (!club.ready) put($('doorsay'), 'Still connecting. Check your signal.'); }, 10000);
   window.club_ = club; club.start(); drawDoor(); dress();
 }
 /* pick up exactly where this phone left off */
-function resume() { const me = keep.get('me', null), at = keep.get('at', null); if (me && club.players[me]) { club.me = me; const t = at && (at === MAIN || at === club.face) ? at : null; if (t && club.table(t).seats.some(p => p && p.pid === me)) enter(t); else be(me); } else { go('door'); } tellRoom(); }
+function resume() { const me = keep.get('me', null), at = keep.get('at', null); if (me && club.players[me]) { club.me = me; const t = at && (isDuo(at) || at === club.face) ? at : null; if (t && club.table(t).seats.some(p => p && p.pid === me)) enter(t); else be(me); } else { go('door'); } tellRoom(); }
 function payday() { if (!club.me || !club.players[club.me]) return; const led = club.players[club.me].led || {}, ids = Object.keys(led).filter(k => led[k] && (led[k].w === 'bank' || led[k].w === 'got') && led[k].a > 0); if (ui.cash && ui.cash.who === club.me) { const add = ids.filter(k => !ui.cash.ids.has(k)).reduce((n, k) => n + led[k].a, 0); if (add && !ui.sheet) { toast('You got ' + n0(add) + ' chips'); snd('win'); confetti({ x: innerWidth / 2, y: innerHeight / 3 }); } } ui.cash = { who: club.me, ids: new Set(ids) }; }
 async function boot() {
   put($('b-tune'), A.icon('menu')); world('door');
@@ -678,11 +704,11 @@ async function boot() {
     const bad = () => { room = null; club.here = null; draw(); }; let up = false;
     r.onConnection(c => { up = c; club.here = c ? (pid, t) => r.peers().some(p => p.kind === 'viewer' && p.presence && p.presence.pid === pid && (!t || p.presence.at === t)) : null; if (c) tellRoom(); club.tick(); draw(); }, bad);
     r.onPeers(() => { if (up) { club.tick(); draw(); } });
-    r.on('s', m => { if (!m.sameTab && m.data && m.data.id === MAIN) club.adopt(MAIN, m.data.s, 'push'); });
+    r.on('s', m => { if (!m.sameTab && m.data && isDuo(m.data.id)) club.adopt(m.data.id, m.data.s, 'push'); });
     r.on('fx', m => { if (m.sameTab || !m.data || !shown) return; const i = shown.seats.findIndex(p => p && p.pid === m.data.pid); if (i < 0) return; if (typeof m.data.e === 'string') emote(i, m.data.e); else if (typeof m.data.k === 'string') toss(i, m.data.k); });
   }, () => {});
   /* safety net: if live updates go quiet, ask for the table now and then */
-  let n = 0; setInterval(() => { if (document.hidden || !club || club.at !== MAIN) return; if (!room || !room.connected() || ++n % 4 === 0) club.refresh(MAIN); }, 3500);
+  let n = 0; setInterval(() => { if (document.hidden || !club || !isDuo(club.at)) return; if (!room || !room.connected() || ++n % 4 === 0) club.refresh(club.at); }, 3500);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden || !club) return; if (club.at) club.refresh(club.at); club.tick(); draw(); });
 let sizeT; const eyes = new ResizeObserver(() => { fit(); clearTimeout(sizeT); sizeT = setTimeout(() => { world(ui.screen); fit(); }, 120); }); eyes.observe($('mid')); eyes.observe($('app')); addEventListener('resize', () => { fit(); clearTimeout(sizeT); sizeT = setTimeout(() => { world(ui.screen); fit(); }, 120); });
